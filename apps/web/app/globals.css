@@ -1,0 +1,214 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+	--font-heading: var(--font-bricolage), system-ui, sans-serif;
+	--font-sans: var(--font-bricolage), system-ui, sans-serif;
+	--color-background: var(--background);
+	--color-foreground: var(--foreground);
+	--color-popover: #ffffff;
+	--color-popover-foreground: var(--foreground);
+	--color-primary: var(--foreground);
+	--color-primary-foreground: #ffffff;
+	--color-muted: var(--field);
+	--color-muted-foreground: var(--soft);
+	--color-border: var(--line);
+	--color-input: #7d839b;
+	--color-ring: var(--foreground);
+	--color-destructive: #a80f28;
+	--radius-md: 0.625rem;
+	--radius-lg: 0.75rem;
+	--radius-xl: 1.25rem;
+	--radius-2xl: 1.5rem;
+}
+
+:root {
+	--background: #ffffff;
+	--foreground: #171a2b;
+	--soft: #565b73;
+	--line: #dfe2ec;
+	--field: #eceef5;
+}
+
+@layer base {
+	* {
+		@apply border-border;
+	}
+	html {
+		@apply font-sans;
+	}
+	body {
+		@apply bg-background text-foreground antialiased;
+	}
+	h1,
+	h2,
+	h3 {
+		font-weight: 700;
+		line-height: 1.08;
+		letter-spacing: -0.02em;
+		text-wrap: balance;
+	}
+	h1 {
+		font-size: clamp(2.1rem, 5vw, 3rem);
+		line-height: 1;
+		letter-spacing: -0.035em;
+	}
+	h2 {
+		font-size: 1.35rem;
+	}
+	p {
+		max-width: 60ch;
+		text-wrap: pretty;
+	}
+	a {
+		text-decoration: underline 1px;
+		text-underline-offset: 0.2em;
+	}
+	a:hover {
+		text-decoration-thickness: 2px;
+	}
+	button:not(:disabled),
+	select,
+	label:has(input) {
+		cursor: pointer;
+	}
+	:focus-visible {
+		outline: 3px solid var(--foreground);
+		outline-offset: 2px;
+	}
+}
+
+@layer components {
+	/* A block in an area's colour (`--c`). */
+	.tile {
+		--soft: #353a55;
+		--line: rgb(23 26 43 / 0.2);
+		border-radius: 1.25rem;
+		background: var(--c, var(--field));
+		padding: 1rem;
+	}
+	@media (min-width: 40rem) {
+		.tile {
+			padding: 1.25rem;
+		}
+	}
+
+	/* The dark block, where the areas' colours stand out. */
+	.tile.ink {
+		--foreground: #ffffff;
+		--soft: #b9bed6;
+		--line: rgb(255 255 255 / 0.45);
+		--field: rgb(255 255 255 / 0.12);
+		background: #171a2b;
+		color: #ffffff;
+	}
+
+	/* What's in a block. The columns never depend on the text, so nothing moves as you tap. */
+	.chips {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(8.6rem, 1fr));
+		gap: 0.5rem;
+	}
+	.chip {
+		position: relative;
+		display: flex;
+		overflow: hidden;
+		min-height: 4.5rem;
+		border-radius: 0.875rem;
+		background: rgb(255 255 255 / 0.78);
+		line-height: 1.2;
+		transition:
+			background-color 0.15s,
+			color 0.15s,
+			scale 0.15s;
+	}
+	.chip:is([data-done], :has(input:checked)) {
+		--foreground: #ffffff;
+		--soft: #ced2e6;
+		background: #171a2b;
+		color: #ffffff;
+	}
+	.chip:has([data-tap]:active) {
+		scale: 0.97;
+	}
+	/* The chip clips its corners, so focus shows inside it. */
+	.chip :focus-visible {
+		outline-offset: -4px;
+		border-radius: 0.875rem;
+	}
+	.chip[data-wide] {
+		grid-column: 1 / -1;
+		flex-wrap: wrap;
+		align-items: center;
+	}
+	.chip[data-due] {
+		box-shadow: inset 0 0 0 2px var(--foreground);
+	}
+	/* How much of today's count is done. */
+	.chip > .bar {
+		position: absolute;
+		inset: auto auto 0 0;
+		height: 0.3rem;
+		background: var(--foreground);
+		transition: width 0.2s ease-out;
+	}
+
+	/* A day on a calendar: painted if it counted, an outline if it was missed. */
+	.day {
+		display: grid;
+		place-items: center;
+		aspect-ratio: 1;
+		border-radius: 22%;
+		color: var(--soft);
+		font-size: 0.7rem;
+		text-decoration: none;
+	}
+	.day[data-filled] {
+		color: #171a2b;
+		font-weight: 600;
+	}
+	/* In a year the squares are small, so their numbers are only read out. */
+	.month .day {
+		background: var(--field);
+		font-size: 0;
+	}
+	.day[data-missed] {
+		background: none;
+		box-shadow: inset 0 0 0 1.5px var(--line);
+	}
+	.day[data-slip] {
+		background: #171a2b;
+		color: #ffffff;
+		font-size: 0.65rem;
+		font-weight: 600;
+	}
+	.day[data-today],
+	.day[aria-current] {
+		outline: 2px solid var(--foreground);
+		outline-offset: 1.5px;
+	}
+	a.day:hover {
+		box-shadow: inset 0 0 0 2px var(--foreground);
+	}
+	a.day:focus-visible {
+		outline: 3px solid var(--foreground);
+		outline-offset: 3px;
+	}
+	.week .day {
+		aspect-ratio: auto;
+		height: 2.75rem;
+		border-radius: 0.75rem;
+		font-size: 1rem;
+		font-weight: 600;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.chip,
+	.chip > .bar {
+		transition: none;
+	}
+}
