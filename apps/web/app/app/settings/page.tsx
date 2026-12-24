@@ -1,0 +1,33 @@
+import type { Metadata } from "next";
+import { ReminderSettings } from "@/components/reminder-settings";
+import { SignOut } from "@/components/sign-out";
+import { HEX, tint } from "@/lib/colors";
+import { getMe } from "@/lib/me";
+import { getQueryClient, HydrateClient, trpc } from "@/lib/trpc/server";
+
+export const metadata: Metadata = { title: "Settings" };
+
+export default async function SettingsPage() {
+	const me = await getMe();
+	await getQueryClient().fetchQuery(trpc.reminders.get.queryOptions());
+	return (
+		<div className="max-w-lg pt-4 sm:pt-8">
+			<h1>Settings</h1>
+			<div className="tile mt-7 p-6! sm:p-8!" style={tint(HEX.purple)}>
+				<h2 className="text-3xl!">Evening reminder</h2>
+				<p className="mt-3 text-lg">
+					A notification, only on days that are still a zero by then.
+				</p>
+				<HydrateClient>
+					<ReminderSettings />
+				</HydrateClient>
+			</div>
+			<div className="mt-9 flex items-center justify-between gap-4">
+				<p className="wrap-anywhere">
+					Logged in as <b>{me.name}</b>
+				</p>
+				<SignOut />
+			</div>
+		</div>
+	);
+}
