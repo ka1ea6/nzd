@@ -17,8 +17,7 @@ const app = express();
 app.set("trust proxy", env.TRUST_PROXY);
 app.use(helmet({ crossOriginResourcePolicy: { policy: "same-site" } }));
 app.use(cors({ origin: env.WEB_ORIGINS, credentials: true }));
-// ponytail: one per-IP limit for everything. Server-side calls from Next all share the Next
-// server's IP, so raise this or key it by session once real traffic arrives.
+// One limit per visitor for everything. Next passes the visitor's address on with its own calls.
 app.use(
 	rateLimit({
 		windowMs: 60_000,

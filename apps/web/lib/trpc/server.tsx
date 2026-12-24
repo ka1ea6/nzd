@@ -23,9 +23,14 @@ export const trpc = createTRPCOptionsProxy<AppRouter>({
 				// rather than through the public domain.
 				url: `${process.env.API_INTERNAL_URL ?? API_URL}/trpc`,
 				transformer: superjson,
-				headers: async () => ({
-					cookie: (await headers()).get("cookie") ?? "",
-				}),
+				headers: async () => {
+					const from = await headers();
+					return {
+						cookie: from.get("cookie") ?? "",
+						// So the API limits each visitor, not this server on behalf of all of them.
+						"x-forwarded-for": from.get("x-forwarded-for") ?? "",
+					};
+				},
 			}),
 		],
 	}),
