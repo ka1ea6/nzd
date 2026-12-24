@@ -1,0 +1,178 @@
+import {
+	addDays,
+	type Day,
+	FIRST_DAY,
+	periodEnd,
+	periodStart,
+} from "@nzd/db/rules";
+import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import Link from "next/link";
+import { dayHref, longDay, monthTitle, signed, weekday } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+export type Mark = {
+	label: string;
+	/** A CSS background: the day counted. */
+	fill?: string;
+	/** The day was a miss. */
+	missed?: boolean;
+	slips?: number;
+	/** The day's counter. */
+	score?: number;
+};
+
+type Shared = {
+	today: Day;
+	/** Days before this can't be missed, so they're blank. */
+	start: Day;
+	/** The day being looked at. */
+	day?: Day;
+	mark: (day: Day) => Mark;
+	/** Someone else's, so the days don't open. */
+	readOnly?: boolean;
+};
+
+/** One day. It links to itself, unless it's still to come or from before the start. */
+function DaySquare({
+	d,
+	today,
+	start,
+	day,
+	mark,
+	readOnly,
+}: Shared & { d: Day }) {
+	const number = Number(d.slice(8));
+	if (d > today || (d < start && d !== day))
+		return <span className="day">{number}</span>;
+	const { label, fill, missed, slips = 0 } = mark(d);
+	const text = `${longDay(d)}: ${label}`;
+	const square = {
+		className: "day",
+		"data-filled": fill ? "" : undefined,
+		"data-missed": missed ? "" : undefined,
+		"data-slip": slips ? "" : undefined,
+		"data-today": d === today && !day ? "" : undefined,
+		"aria-label": text,
+		title: text,
+		style: { background: fill },
+		children: slips ? slips > 1 && slips : number,
+	};
+	if (readOnly) return <span role="img" {...square} />;
+	return (
+		<Link
+			href={dayHref(d, today)}
+			prefetch={false}
+			aria-current={d === day ? "date" : undefined}
+			{...square}
+		/>
+	);
+}
+
+/** The week being looked at, with a way to the days around it. */
+export function Week(props: Shared & { day: Day }) {
+	const { day, today, start, mark } = props;
+	const monday = periodStart(day, "week");
+	const step = "mb-6 grid h-11 w-7 shrink-0 place-items-center rounded-lg";
+	return (
+		<nav aria-label="Days" className="week flex items-end gap-1">
+			{day > FIRST_DAY ? (
+				<Link
+					href={dayHref(addDays(day, -1), today)}
+					aria-label="Day before"
+					className={step}
+				>
+					<ChevronLeftIcon className="size-5" />
+				</Link>
+			) : (
+				<span className={step} />
+			)}
+			<ol className="grid flex-1 grid-cols-7 gap-1.5">
+				{Array.from({ length: 7 }, (_, i) => {
+					const d = addDays(monday, i);
+					const counts = d <= today && (d >= start || d === day);
+					return (
+						<li key={d} className="text-center text-sm">
+							<span
+								aria-hidden="true"
+								className={cn(
+									"mb-1 block text-muted-foreground",
+									d === today && "font-bold text-foreground",
+								)}
+							>
+								{weekday(d).slice(0, 1)}
+							</span>
+							<DaySquare d={d} {...props} />
+							<span aria-hidden="true" className="mt-1 block h-5 font-semibold">
+								{counts && signed(mark(d).score ?? 0)}
+							</span>
+						</li>
+					);
+				})}
+			</ol>
+			{day < today ? (
+				<Link
+					href={dayHref(addDays(day, 1), today)}
+					aria-label="Day after"
+					className={step}
+				>
+					<ChevronRightIcon className="size-5" />
+				</Link>
+			) : (
+				<span className={cn(step, "opacity-25")}>
+					<ChevronRightIcon className="size-5" />
+				</span>
+			)}
+		</nav>
+	);
+}
+
+type Total = {
+	/** Shown by the month's name. */
+	total?: (from: Day, to: Day) => number;
+};
+
+function Month({ of, total, ...shared }: Shared & Total & { of: Day }) {
+	const last = periodEnd(of, "month");
+	const days: Day[] = [];
+	for (let d = of; d <= last; d = addDays(d, 1)) days.push(d);
+	const sum = total?.(of, last);
+	return (
+		<div className="month">
+			<div className="mb-2 flex items-baseline justify-between">
+				<h3 className="font-semibold! text-sm tracking-normal!">
+					{monthTitle(of)}
+				</h3>
+				{!!sum && <span className="text-muted-foreground text-sm">{sum}</span>}
+			</div>
+			<div className="grid grid-cols-7 gap-[3px]">
+				{days.map((d, i) => (
+					<div
+						key={d}
+						style={
+							i === 0
+								? {
+										gridColumnStart:
+											new Date(`${d}T00:00:00Z`).getUTCDay() || 7,
+									}
+								: undefined
+						}
+					>
+						<DaySquare d={d} {...shared} />
+					</div>
+				))}
+			</div>
+		</div>
+	);
+}
+
+/** The whole year as squares to fill in, so it looks like a year from the first day. */
+export function Year({ year, ...shared }: Shared & Total & { year: number }) {
+	return (
+		<div className="grid grid-cols-3 gap-x-5 gap-y-6 sm:grid-cols-4 sm:gap-x-7 md:grid-cols-6">
+			{Array.from({ length: 12 }, (_, i) => {
+				const of = `${year}-${String(i + 1).padStart(2, "0")}-01`;
+				return <Month key={of} of={of} {...shared} />;
+			})}
+		</div>
+	);
+}

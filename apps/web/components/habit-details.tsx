@@ -1,0 +1,270 @@
+"use client";
+
+import { addDays, countBetween, type Day, habitRecord } from "@nzd/db/rules";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import Link from "next/link";
+import { useState } from "react";
+import { Year } from "@/components/calendar";
+import { HabitForm } from "@/components/habit-form";
+import { PauseForm } from "@/components/pause-form";
+import { Sheet } from "@/components/reveal";
+import { ShareForm } from "@/components/share";
+import { Button } from "@/components/ui/button";
+import { areaHex, tint } from "@/lib/colors";
+import {
+	capital,
+	describeDue,
+	describePause,
+	describeRecord,
+	describeSchedule,
+	describeStreak,
+	habitMark,
+	habitStart,
+	isCounted,
+	times,
+} from "@/lib/describe";
+import { plural, shortDay, signed } from "@/lib/format";
+import { useTRPC } from "@/lib/trpc/client";
+import { useLocalDay } from "@/lib/use-local-day";
+import { useTrack } from "@/lib/use-track";
+
+const span = (from: Day, until: Day | null) =>
+	until === from
+		? shortDay(from)
+		: `${shortDay(from)} to ${until ? shortDay(until) : "now"}`;
+
+/** One habit's streak, history and settings. */
+export function HabitDetails({
+	id,
+	created,
+	today,
+}: {
+	id: string;
+	created: Day;
+	today: Day;
+}) {
+	useLocalDay(today);
+	const trpc = useTRPC();
+	const { data } = useSuspenseQuery(trpc.tracked.queryOptions());
+	const { addHabit, resumeHabit, removePause } = useTrack();
+	const [panel, setPanel] = useState<"edit" | "pause" | "share">("edit");
+	const [open, setOpen] = useState(false);
+	const [year, setYear] = useState(Number(today.slice(0, 4)));
+	const close = () => setOpen(false);
+	const show = (next: typeof panel) => {
+		setPanel(next);
+		setOpen(true);
+	};
+
+	const habit = data.habits.find((h) => h.id === id);
+	if (!habit) return null;
+	const { kind, target, period, weight, entries, notes, pauses } = habit;
+	const isStop = kind === "stop";
+	const area = data.areas.find((a) => a.id === habit.areaId);
+	const hex = areaHex(area);
+	const start = habitStart(habit, created);
+	const paused = describePause(habit, today);
+	const left = habit.archived ? null : describeDue(habit, today);
+	const slips = Object.keys(entries).sort().reverse();
+
+	const monthAgo = addDays(today, -29);
+	const recent = countBetween(entries, monthAgo, today);
+	const earlier = countBetween(
+		entries,
+		addDays(today, -59),
+		addDays(today, -30),
+	);
+
+	return (
+		<>
+			<Link href="/app" className="mt-4 inline-block sm:mt-6">
+				Back to today
+			</Link>
+			<section
+				aria-label="Streak"
+				className="tile mt-5 sm:p-8!"
+				style={tint(hex)}
+			>
+				<h1 className="wrap-anywhere">{habit.name}</h1>
+				<p className="mt-2 text-lg">
+					{area && `${area.name}, `}
+					{area ? describeSchedule(habit) : capital(describeSchedule(habit))}
+					{isStop
+						? `, ${signed(-weight)} on a day you ${target === 0 ? "slip" : "log one"}`
+						: `, ${signed(weight)} on a day you do it`}
+					{habit.archived && ", archived"}
+				</p>
+				<h2 className="mt-9 text-3xl!">{describeStreak(habit, today)}</h2>
+				<p className="mt-2 text-lg">
+					{describeRecord(habit, habitRecord(habit, created, today))}
+					{paused && ` ${paused}.`}
+					{left && ` ${left.text}.`}
+				</p>
+				{isStop && (
+					<p className="text-lg">
+						{target === 0
+							? `${plural(recent, "slip")} in the last 30 days`
+							: `${recent} in the last 30 days`}
+						{start <= addDays(today, -59) && `, ${earlier} in the 30 before`}.
+					</p>
+				)}
+				<div className="mt-7 flex flex-wrap gap-3">
+					{habit.archived ? (
+						<Button
+							variant="outline"
+							disabled={addHabit.isPending}
+							onClick={() =>
+								// Adding an archived habit's name again brings it back.
+								addHabit.mutate({
+									name: habit.name,
+									areaId: habit.areaId,
+									kind,
+									target,
+									period,
+									weight,
+									since: habit.since,
+								})
+							}
+						>
+							Bring it back
+						</Button>
+					) : (
+						<>
+							<Button variant="outline" onClick={() => show("edit")}>
+								Edit
+							</Button>
+							{!isStop &&
+								(paused ? (
+									<Button
+										variant="outline"
+										disabled={resumeHabit.isPending}
+										onClick={() => resumeHabit.mutate({ id, today })}
+									>
+										Resume
+									</Button>
+								) : (
+									<Button variant="outline" onClick={() => show("pause")}>
+										Pause
+									</Button>
+								))}
+						</>
+					)}
+					<Button variant="outline" onClick={() => show("share")}>
+						Share
+					</Button>
+				</div>
+			</section>
+
+			<section className="mt-12" aria-label="History">
+				<div className="mb-6 flex items-baseline gap-6">
+					<h2 className="text-2xl">{year}</h2>
+					{start < `${year}-01-01` && (
+						<Button variant="link" onClick={() => setYear(year - 1)}>
+							See {year - 1}
+						</Button>
+					)}
+					{today > `${year}-12-31` && (
+						<Button variant="link" onClick={() => setYear(year + 1)}>
+							See {year + 1}
+						</Button>
+					)}
+				</div>
+				<Year
+					year={year}
+					today={today}
+					start={start}
+					mark={habitMark(habit, hex, today)}
+					total={(from, to) => countBetween(entries, from, to)}
+				/>
+				<p className="mt-6 text-muted-foreground text-sm">
+					{isStop
+						? "A dark square is a day you slipped. The rest are clean."
+						: isCounted(habit)
+							? "A full square is a day you hit it. A partly filled one got part of the way."
+							: "A filled square is a day you did it."}{" "}
+					The number is the month’s total.
+				</p>
+			</section>
+
+			{isStop && slips.length > 0 && (
+				<section className="mt-14" aria-label="Slips">
+					<h2 className="text-3xl!">What set it off</h2>
+					<dl className="mt-5 grid grid-cols-[max-content_1fr] gap-x-8 gap-y-2.5">
+						{slips.map((d) => (
+							<div key={d} className="col-span-2 grid grid-cols-subgrid">
+								<dt>
+									<Link
+										href={d === today ? "/app" : `/app/day/${d}`}
+										prefetch={false}
+									>
+										{shortDay(d)}
+										{!d.startsWith(today.slice(0, 4)) && ` ${d.slice(0, 4)}`}
+									</Link>
+								</dt>
+								<dd className="wrap-anywhere min-w-0">
+									{notes[d] ?? (
+										<span className="text-muted-foreground">No note</span>
+									)}
+									{(entries[d] ?? 0) > 1 && (
+										<span className="text-muted-foreground text-sm">
+											{" "}
+											({times(entries[d] ?? 0)})
+										</span>
+									)}
+								</dd>
+							</div>
+						))}
+					</dl>
+				</section>
+			)}
+
+			{pauses.length > 0 && (
+				<section className="mt-14" aria-label="Pauses">
+					<h2 className="text-3xl!">Pauses</h2>
+					<ul className="mt-3 max-w-md">
+						{pauses.map((p) => (
+							<li
+								key={p.id}
+								className="flex min-h-12 items-center justify-between gap-4 border-b"
+							>
+								{span(p.from, p.until)}
+								<Button
+									variant="link"
+									aria-label={`Remove the pause ${span(p.from, p.until)}`}
+									disabled={removePause.isPending}
+									onClick={() => removePause.mutate({ id, pauseId: p.id })}
+								>
+									Remove
+								</Button>
+							</li>
+						))}
+					</ul>
+				</section>
+			)}
+
+			<Sheet
+				open={open}
+				onOpenChange={setOpen}
+				title={
+					panel === "edit"
+						? "Edit habit"
+						: `${panel === "pause" ? "Pause" : "Share"} ${habit.name}`
+				}
+			>
+				{panel === "share" && <ShareForm what={{ habitId: id }} />}
+				{panel === "edit" && (
+					<HabitForm
+						habit={habit}
+						areaId={habit.areaId}
+						areas={data.areas}
+						today={today}
+						onDone={close}
+					/>
+				)}
+				{panel === "pause" && (
+					<PauseForm id={id} today={today} onDone={close} />
+				)}
+			</Sheet>
+		</>
+	);
+}
