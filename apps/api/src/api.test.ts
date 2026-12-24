@@ -1,0 +1,510 @@
+// Runs against the database in apps/api/.env (`bun db:up && bun db:migrate`) with throwaway accounts.
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { schema as s } from "@nzd/db";
+import { addDays, dayIn } from "@nzd/db/rules";
+import { inArray } from "drizzle-orm";
+import { auth } from "./auth.ts";
+import { db } from "./db.ts";
+import { isPushEndpoint, remindZeroDays } from "./push.ts";
+import { createCallerFactory } from "./trpc/init.ts";
+import { appRouter } from "./trpc/router.ts";
+
+const run = Date.now().toString(36);
+const names = { kal: `t_kal_${run}`, eve: `t_eve_${run}` };
+const password = "correct-horse";
+const today = dayIn("UTC");
+
+const post = (path: string, body: object) =>
+	auth.handler(
+		new Request(`${process.env.BETTER_AUTH_URL}/api/auth${path}`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify(body),
+		}),
+	);
+const caller = (id: string | null, on = db) =>
+	createCallerFactory(appRouter)({
+		db: on,
+		session: id ? ({ user: { id } } as never) : null,
+	});
+type Caller = ReturnType<typeof caller>;
+const ids: string[] = [];
+let kal: Caller;
+let eve: Caller;
+
+const reading = {
+	name: "Read",
+	areaId: null,
+	kind: "keep",
+	target: 1,
+	period: "day",
+	weight: 1,
+	since: null,
+} as const;
+const smoking = {
+	name: "Smoking",
+	areaId: null,
+	kind: "stop",
+	target: 0,
+	period: "day",
+	weight: 1,
+	since: today,
+} as const;
+const habit = async (who: Caller, name: string) => {
+	const found = (await who.tracked()).habits.find((h) => h.name === name);
+	assert.ok(found, name);
+	return found;
+};
+
+before(async () => {
+	for (const username of Object.values(names)) {
+		const res = await post("/sign-up/email", {
+			username,
+			password,
+			email: "chosen@example.com", // ignored
+		});
+		assert.equal(res.status, 200, await res.clone().text());
+		const { user } = (await res.json()) as {
+			user: { id: string; email: string };
+		};
+		assert.equal(user.email, `${username}@users.nzd.invalid`);
+		ids.push(user.id);
+	}
+	kal = caller(ids[0] ?? "");
+	eve = caller(ids[1] ?? "");
+});
+after(async () => {
+	await db.delete(s.user).where(inArray(s.user.username, Object.values(names)));
+	await db.$client.end();
+});
+
+test("sign-up and sign-in", async () => {
+	const signUp = (username: string | undefined, pass: string) =>
+		post("/sign-up/email", { username, password: pass }).then((r) => r.status);
+	assert.equal(await signUp(names.kal.toUpperCase(), password), 400); // taken
+	assert.equal(await signUp("ab", password), 400);
+	assert.equal(await signUp("has space", password), 400);
+	assert.equal(await signUp(undefined, password), 400);
+	assert.equal(await signUp(`t_new_${run}`, "short"), 400);
+	const signIn = (username: string, pass: string) =>
+		post("/sign-in/username", { username, password: pass }).then(
+			(r) => r.status,
+		);
+	assert.equal(await signIn(names.kal, password), 200);
+	assert.equal(await signIn(names.kal, "wrong-password"), 401);
+	assert.equal(await signIn("nobody_here", password), 401);
+});
+
+test("signed-out callers are rejected", async () => {
+	await assert.rejects(caller(null).tracked(), { code: "UNAUTHORIZED" });
+	await assert.rejects(caller(null).habits.add(reading), {
+		code: "UNAUTHORIZED",
+	});
+});
+
+test("new accounts start with no areas", async () => {
+	assert.deepEqual((await kal.tracked()).areas, []);
+});
+
+test("ticks are one a day, slips can be several", async () => {
+	await kal.habits.add(reading);
+	await kal.habits.add(smoking);
+	const { id } = await habit(kal, "Read");
+	await kal.habits.mark({ id, day: today, count: 1 });
+	await kal.habits.mark({ id, day: today, count: 5 });
+	assert.deepEqual((await habit(kal, "Read")).entries, { [today]: 1 });
+	const slip = await habit(kal, "Smoking");
+	await kal.habits.mark({ id: slip.id, day: today, count: 3 });
+	assert.deepEqual((await habit(kal, "Smoking")).entries, { [today]: 3 });
+	await kal.habits.mark({ id: slip.id, day: today, count: 0 });
+	assert.deepEqual((await habit(kal, "Smoking")).entries, {});
+});
+
+test("several a day are counted, and a slip can carry a note", async () => {
+	await kal.habits.add({ ...reading, name: "Drink water", target: 8 });
+	const water = await habit(kal, "Drink water");
+	await kal.habits.mark({ id: water.id, day: today, count: 5 });
+	assert.deepEqual((await habit(kal, "Drink water")).entries, { [today]: 5 });
+	const { period, since } = water;
+	const heavier = { ...reading, name: "Water", target: 8, period, since };
+	await kal.habits.update({
+		id: water.id,
+		habit: { ...heavier, weight: 3 },
+	});
+	assert.equal((await habit(kal, "Water")).weight, 3);
+	await assert.rejects(
+		kal.habits.update({ id: water.id, habit: { ...heavier, weight: 6 } }),
+		{ code: "BAD_REQUEST" },
+	);
+	await kal.habits.archive({ id: water.id });
+
+	const { id } = await habit(kal, "Smoking");
+	const note = "Stressed after work";
+	await assert.rejects(kal.habits.note({ id, day: today, note }), {
+		code: "NOT_FOUND", // no slip that day
+	});
+	await kal.habits.mark({ id, day: today, count: 1 });
+	await kal.habits.note({ id, day: today, note: ` ${note} ` });
+	await kal.habits.mark({ id, day: today, count: 2 });
+	assert.deepEqual((await habit(kal, "Smoking")).notes, { [today]: note });
+	await kal.habits.mark({ id, day: today, count: 0 });
+	assert.deepEqual((await habit(kal, "Smoking")).notes, {});
+});
+
+test("pausing and resuming", async () => {
+	const { id } = await habit(kal, "Read");
+	const pauses = async () =>
+		(await habit(kal, "Read")).pauses.map(({ from, until }) => ({
+			from,
+			until,
+		}));
+	const from = addDays(today, -3);
+	await kal.habits.pause({ id, from, until: null });
+	await kal.habits.pause({ id, from: today, until: addDays(today, 7) });
+	await kal.habits.resume({ id, today });
+	assert.deepEqual(await pauses(), [{ from, until: addDays(today, -1) }]);
+	const [saved] = (await habit(kal, "Read")).pauses;
+	await kal.habits.removePause({ id, pauseId: saved?.id ?? "" });
+	assert.deepEqual(await pauses(), []);
+	const bad = { code: "BAD_REQUEST" };
+	await assert.rejects(kal.habits.pause({ id, from: today, until: from }), bad);
+	const smoke = await habit(kal, "Smoking");
+	await assert.rejects(
+		kal.habits.pause({ id: smoke.id, from: today, until: null }),
+		bad,
+	);
+});
+
+test("archiving keeps history, and the same name brings it back", async () => {
+	const { id } = await habit(kal, "Read");
+	await assert.rejects(kal.habits.add({ ...reading, name: " read " }), {
+		code: "CONFLICT",
+	});
+	await kal.habits.update({ id, habit: { ...reading, weight: 4 } });
+	await kal.habits.archive({ id });
+	assert.equal((await habit(kal, "Read")).archived, true);
+	await assert.rejects(kal.habits.add({ ...smoking, name: "Read" }), {
+		code: "CONFLICT",
+	});
+	await kal.habits.add(reading);
+	const back = await habit(kal, "Read");
+	assert.equal(back.id, id);
+	assert.equal(back.archived, false);
+	assert.equal(back.weight, 4);
+	assert.deepEqual(back.entries, { [today]: 1 });
+});
+
+test("removing an area keeps what was in it", async () => {
+	await kal.areas.add({ name: "Work", color: "blue" });
+	await kal.areas.add({ name: "Music", color: "pink" });
+	const areaId = (await kal.tracked()).areas.find(
+		(a) => a.name === "Music",
+	)?.id;
+	assert.ok(areaId);
+	await kal.wins.add({ areaId, day: today, text: "Learned a  chord" });
+	await kal.areas.update({ id: areaId, name: "Piano", color: "#1b2c3d" });
+	assert.deepEqual(
+		(await kal.tracked()).areas.find((a) => a.id === areaId),
+		{ id: areaId, name: "Piano", color: "#1b2c3d" },
+	);
+	await assert.rejects(
+		kal.areas.update({ id: areaId, name: "Piano", color: "red; x" }),
+		{ code: "BAD_REQUEST" },
+	);
+	await kal.areas.remove({ id: areaId });
+	const { wins } = await kal.tracked();
+	assert.equal(wins[0]?.text, "Learned a chord");
+	assert.equal(wins[0]?.areaId, null);
+	await assert.rejects(kal.areas.add({ name: "work", color: "green" }), {
+		code: "CONFLICT",
+	});
+});
+
+test("nobody can reach someone else's data", async () => {
+	const mine = await kal.tracked();
+	const { id } = await habit(kal, "Read");
+	const areaId = mine.areas[0]?.id ?? "";
+	const no = { code: "NOT_FOUND" };
+	await assert.rejects(eve.habits.mark({ id, day: today, count: 0 }), no);
+	await assert.rejects(eve.habits.archive({ id }), no);
+	await assert.rejects(eve.habits.note({ id, day: today, note: "x" }), no);
+	await assert.rejects(eve.habits.pause({ id, from: today, until: null }), no);
+	await assert.rejects(eve.habits.resume({ id, today }), no);
+	await assert.rejects(eve.habits.removePause({ id, pauseId: id }), no);
+	await assert.rejects(eve.habits.update({ id, habit: reading }), no);
+	await assert.rejects(eve.habits.add({ ...reading, areaId }), no);
+	await assert.rejects(eve.wins.add({ areaId, day: today, text: "x" }), no);
+	await assert.rejects(
+		eve.areas.update({ id: areaId, name: "x", color: "pink" }),
+		no,
+	);
+	await eve.areas.remove({ id: areaId });
+	await eve.wins.remove({ id: mine.wins[0]?.id ?? "" });
+	assert.deepEqual(await kal.tracked(), mine);
+	assert.deepEqual((await eve.tracked()).habits, []);
+});
+
+test("sharing shows one thing, to the right people, without slip notes", async () => {
+	const no = { code: "NOT_FOUND" };
+	const nobody = caller(null);
+	const { id: habitId } = await habit(kal, "Smoking");
+	const what = { habitId };
+	await kal.habits.mark({ id: habitId, day: today, count: 1 });
+	await kal.habits.note({ id: habitId, day: today, note: "Secret" });
+
+	await assert.rejects(eve.shares.get(what), no);
+	await assert.rejects(eve.shares.setLink({ what, on: true }), no);
+	await assert.rejects(eve.shares.addPerson({ what, username: "x" }), no);
+	await assert.rejects(kal.shares.addPerson({ what, username: "no_one" }), no);
+	await assert.rejects(kal.shares.addPerson({ what, username: names.kal }), {
+		code: "BAD_REQUEST",
+	});
+	assert.deepEqual(await kal.shares.get(what), { link: null, people: [] });
+
+	// By name.
+	await kal.shares.addPerson({ what, username: `@${names.eve.toUpperCase()}` });
+	const [shared] = (await eve.shares.list()).withMe;
+	assert.equal(shared?.name, "Smoking");
+	const id = shared?.id ?? "";
+	const seen = await eve.shares.view({ id });
+	assert.deepEqual(
+		seen.data.habits.map((h) => h.name),
+		["Smoking"],
+	);
+	assert.deepEqual(seen.data.habits[0]?.entries, { [today]: 1 });
+	assert.deepEqual([seen.data.areas, seen.data.wins], [[], []]);
+	assert.ok(!JSON.stringify(seen).includes("Secret"));
+	await assert.rejects(nobody.shares.view({ id }), no);
+	await assert.rejects(
+		eve.habits.mark({ id: habitId, day: today, count: 0 }),
+		no,
+	);
+
+	// By link. Turning it off kills it, and the next one is different.
+	await kal.shares.setLink({ what, on: true });
+	const { link, people } = await kal.shares.get(what);
+	assert.ok(link);
+	assert.deepEqual(people, [names.eve]);
+	const open = await nobody.shares.view({ id: link });
+	assert.ok(!JSON.stringify(open).includes("Secret"));
+	assert.equal(open.id, null);
+	await assert.rejects(nobody.shares.view({ id }), no); // the id is still not the link
+	await kal.shares.setLink({ what, on: false });
+	await assert.rejects(nobody.shares.view({ id: link }), no);
+	await kal.shares.setLink({ what, on: true });
+	assert.notEqual((await kal.shares.get(what)).link, link);
+
+	await kal.shares.setLink({ what, on: false });
+	await kal.shares.removePerson({ what, username: names.eve });
+	await assert.rejects(eve.shares.view({ id }), no);
+	assert.deepEqual((await kal.shares.list()).mine, []);
+
+	// An area brings its own habits and one-offs, and nothing from anywhere else.
+	const areaId = (await kal.tracked()).areas[0]?.id ?? "";
+	await kal.wins.add({ areaId, day: today, text: "In the area" });
+	await kal.habits.add({ ...reading, name: "Inbox", areaId });
+	await kal.shares.addPerson({ what: { areaId }, username: names.eve });
+	const area = (await eve.shares.list()).withMe[0]?.id ?? "";
+	const { data } = await eve.shares.view({ id: area });
+	assert.deepEqual(
+		[data.areas.length, data.habits.map((h) => h.name)],
+		[1, ["Inbox"]],
+	);
+	assert.deepEqual(
+		data.wins.map((w) => w.text),
+		["In the area"],
+	);
+	await eve.shares.leave({ id: area });
+	await assert.rejects(eve.shares.view({ id: area }), no);
+});
+
+test("challenges: who can see one, join it, and what it shows", async () => {
+	const no = { code: "NOT_FOUND" };
+	const bad = { code: "BAD_REQUEST" };
+	const nobody = caller(null);
+	const week = {
+		name: `Walk ${run}`,
+		about: "",
+		color: "green",
+		kind: "keep",
+		target: 1,
+		period: "day",
+		startsOn: addDays(today, -2),
+		endsOn: addDays(today, 4),
+		open: false,
+	} as const;
+	for (const change of [
+		{ endsOn: addDays(today, -3) },
+		{ endsOn: addDays(today, 400) },
+		{ target: 0 },
+		{ kind: "stop" as const },
+	])
+		await assert.rejects(kal.challenges.create({ ...week, ...change }), bad);
+
+	const { id } = await kal.challenges.create(week);
+	const at = { id, today };
+	const join = { ...at, habitId: null };
+	await assert.rejects(nobody.challenges.get(at), no);
+	await assert.rejects(eve.challenges.get(at), no);
+	await assert.rejects(eve.challenges.join(join), no);
+	await assert.rejects(eve.challenges.remove({ id }), no);
+	await assert.rejects(eve.challenges.invite({ id, username: names.eve }), no);
+	const listed = async (who: Caller) =>
+		(await who.challenges.list({ today })).find((c) => c.id === id);
+	assert.equal(await listed(eve), undefined);
+
+	// Invited: a new habit is made for it.
+	await kal.challenges.invite({ id, username: names.eve });
+	const asked = await listed(eve);
+	assert.deepEqual([asked?.invited, asked?.joined], [true, false]);
+	assert.deepEqual((await kal.challenges.get(at)).invited, [names.eve]);
+	await eve.challenges.join(join);
+	const walk = await habit(eve, week.name);
+	await eve.habits.mark({ id: walk.id, day: today, count: 1 });
+	await eve.habits.mark({ id: walk.id, day: addDays(today, -1), count: 1 });
+	await eve.habits.mark({ id: walk.id, day: addDays(today, -9), count: 1 });
+	await assert.rejects(eve.challenges.remove({ id }), no);
+
+	// With a habit they already had: theirs, of the same type.
+	const read = await habit(kal, "Read");
+	const smoke = await habit(kal, "Smoking");
+	await assert.rejects(kal.challenges.join({ ...at, habitId: walk.id }), no);
+	await assert.rejects(kal.challenges.join({ ...at, habitId: smoke.id }), bad);
+	await kal.challenges.join({ ...at, habitId: read.id });
+
+	const board = await kal.challenges.get(at);
+	assert.equal(board.total, 7);
+	assert.deepEqual(
+		board.members.map((m) => [m.username, m.isMe, m.days]),
+		[
+			[names.eve, false, [addDays(today, -1), today]],
+			[names.kal, true, [today]],
+		],
+	);
+	assert.deepEqual(board.invited, []);
+	assert.deepEqual((await eve.challenges.get(at)).invited, []);
+	assert.equal((await listed(kal))?.people, 2);
+
+	// Taken out: they can't see it, and keep their habit.
+	await kal.challenges.removePerson({ id, username: names.eve });
+	await assert.rejects(eve.challenges.get(at), no);
+	assert.equal((await habit(eve, week.name)).archived, false);
+	await eve.habits.mark({ id: walk.id, day: today, count: 0 });
+
+	const open = await kal.challenges.create({ ...week, open: true });
+	const seen = await nobody.challenges.get({ id: open.id, today });
+	assert.equal(seen.creator, names.kal);
+	const over = await kal.challenges.create({
+		...week,
+		open: true,
+		endsOn: addDays(today, -1),
+	});
+	await assert.rejects(
+		eve.challenges.join({ id: over.id, today, habitId: null }),
+		bad,
+	);
+	for (const gone of [id, open.id, over.id])
+		await kal.challenges.remove({ id: gone });
+	await assert.rejects(kal.challenges.get(at), no);
+	assert.equal((await habit(kal, "Read")).entries[today], 1);
+});
+
+test("bad schedules and days are refused", async () => {
+	const bad = { code: "BAD_REQUEST" };
+	const { id } = await habit(kal, "Read");
+	const add = (change: object) =>
+		kal.habits.add({ ...reading, name: "Gym", ...change });
+	await assert.rejects(add({ target: 0 }), bad);
+	await assert.rejects(add({ period: "week", target: 8 }), bad);
+	await assert.rejects(add({ period: "day", target: 100 }), bad);
+	await assert.rejects(add({ kind: "stop", target: 0, since: null }), bad);
+	await assert.rejects(
+		add({ kind: "stop", period: "week", target: 0, since: today }),
+		bad,
+	);
+	await assert.rejects(kal.habits.update({ id, habit: smoking }), bad);
+	for (const day of [addDays(today, 2), "1999-12-31", "2026-02-30", "nope"])
+		await assert.rejects(kal.habits.mark({ id, day, count: 1 }), bad);
+	await assert.rejects(
+		kal.wins.add({ areaId: null, day: today, text: "   " }),
+		bad,
+	);
+});
+
+test("only real push services are accepted", () => {
+	for (const url of [
+		"https://fcm.googleapis.com/fcm/send/abc",
+		"https://updates.push.services.mozilla.com/wpush/v2/abc",
+		"https://web.push.apple.com/abc",
+		"https://wns2-by3p.notify.windows.com/w/?token=abc",
+	])
+		assert.ok(isPushEndpoint(url), url);
+	for (const url of [
+		"http://fcm.googleapis.com/x",
+		"https://localhost/x",
+		"https://169.254.169.254/latest",
+		"https://fcm.googleapis.com.evil.test/x",
+		"https://evilgoogleapis.com/x",
+		"https://fcm.googleapis.com:8443/x",
+		"nope",
+	])
+		assert.ok(!isPushEndpoint(url), url);
+});
+
+test("the reminder goes out once, and only on a zero day", async () => {
+	const [kalId = "", eveId = ""] = ids;
+	const device = (name: string) => ({
+		endpoint: `https://fcm.googleapis.com/fcm/send/${name}_${run}`,
+		p256dh: "key",
+		auth: "auth",
+	});
+	const at = { time: "00:00", timeZone: "UTC" };
+	const done = new Error("roll back");
+	// Rolled back at the end, so nobody else's reminder in this database is touched.
+	const work = db.transaction(async (tx) => {
+		const inTx = (id: string) => caller(id, tx as never);
+		const [k, e] = [inTx(kalId), inTx(eveId)];
+		await tx.delete(s.reminder);
+		await k.reminders.turnOn({ ...at, device: device("kal") });
+		await e.reminders.turnOn({ ...at, device: device("eve") });
+
+		const remind = async () => {
+			const reached: string[] = [];
+			await remindZeroDays(tx as never, async (to) => reached.push(to.userId));
+			return reached;
+		};
+		const change = (values: object) => tx.update(s.reminder).set(values);
+		const yesterday = { lastSent: addDays(today, -1) };
+
+		// The time had already passed when it was turned on, so today is left alone.
+		assert.deepEqual(await remind(), []);
+		await change(yesterday);
+		assert.deepEqual(await remind(), [eveId]); // Kal has done something today
+		assert.deepEqual(await remind(), []); // once a day
+
+		// A slip is not something done.
+		await e.habits.add(smoking);
+		const { id } = await habit(e, "Smoking");
+		await e.habits.mark({ id, day: today, count: 1 });
+		await change(yesterday);
+		assert.deepEqual(await remind(), [eveId]);
+
+		await change({ ...yesterday, time: "23:59:59.999" });
+		assert.deepEqual(await remind(), []); // not yet
+
+		// A shared device follows whoever turned it on last.
+		await k.reminders.turnOn({ ...at, device: device("eve") });
+		assert.equal((await e.reminders.get()).endpoints.length, 0);
+		await k.reminders.turnOff();
+		const off = await k.reminders.get();
+		assert.deepEqual([off.time, off.endpoints], [null, []]);
+		throw done;
+	});
+	await assert.rejects(work, done);
+
+	const bad = { code: "BAD_REQUEST" };
+	await assert.rejects(eve.reminders.moveTo({ timeZone: "Mars/Base" }), bad);
+	const local = { ...device("x"), endpoint: "https://localhost:4200/" };
+	await assert.rejects(eve.reminders.turnOn({ ...at, device: local }), bad);
+});
