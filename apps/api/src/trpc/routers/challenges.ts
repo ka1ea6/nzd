@@ -1,0 +1,321 @@
+import { type Db, schema as s } from "@nzd/db";
+import {
+	challengeDays,
+	challengeTotal,
+	daysBetween,
+	type Entries,
+	KINDS,
+	MAX_DURATION,
+	MAX_TARGET,
+} from "@nzd/db/rules";
+import { TRPCError } from "@trpc/server";
+import {
+	and,
+	asc,
+	between,
+	desc,
+	eq,
+	exists,
+	gte,
+	inArray,
+	or,
+	sql,
+} from "drizzle-orm";
+import { z } from "zod";
+import { protectedProcedure, publicProcedure, router } from "../init.ts";
+import {
+	anyDay,
+	color,
+	findPerson,
+	line,
+	notFound,
+	pastDay,
+	username,
+} from "../shared.ts";
+import { addHabit, ownHabit } from "./habits.ts";
+
+const fields = z
+	.object({
+		name: line(60),
+		about: z.string().trim().max(300),
+		color,
+		kind: z.enum(KINDS),
+		target: z.number().int().min(0),
+		period: z.enum(["day", "week"]),
+		startsOn: anyDay,
+		endsOn: anyDay,
+		open: z.boolean(),
+	})
+	.superRefine((c, ctx) => {
+		const issue = (path: string, message: string) =>
+			ctx.addIssue({ code: "custom", path: [path], message });
+		const max = MAX_TARGET[c.period];
+		if (c.kind === "keep" && (c.target < 1 || c.target > max))
+			issue("target", `Use a number from 1 to ${max}`);
+		if (c.kind === "stop" && (c.target !== 0 || c.period !== "day"))
+			issue("target", "A challenge to stop something means not at all");
+		const days = daysBetween(c.startsOn, c.endsOn) + 1;
+		if (days < 1 || days > MAX_DURATION)
+			issue("endsOn", `Use 1 to ${MAX_DURATION} days`);
+	});
+
+const refuse = (message: string) =>
+	new TRPCError({ code: "BAD_REQUEST", message });
+
+/** The challenge, if this person (or a visitor without an account) may see it. */
+async function visible(db: Db, id: string, me: string | undefined) {
+	const [found] = await db
+		.select()
+		.from(s.challenge)
+		.where(eq(s.challenge.id, id));
+	if (!found) throw notFound();
+	const one = (table: typeof s.challengeMember | typeof s.challengeInvite) =>
+		me
+			? db
+					.select({ id: table.challengeId })
+					.from(table)
+					.where(and(eq(table.challengeId, id), eq(table.userId, me)))
+			: [];
+	const [[member], [invite]] = await Promise.all([
+		one(s.challengeMember),
+		one(s.challengeInvite),
+	]);
+	const isMine = found.userId === me;
+	if (!found.open && !isMine && !member && !invite) throw notFound();
+	return { challenge: found, isMine, joined: !!member };
+}
+
+async function ownChallenge(db: Db, id: string, me: string) {
+	const { challenge, isMine } = await visible(db, id, me);
+	if (!isMine) throw notFound();
+	return challenge;
+}
+
+/** Ends someone's part in it, invite included. */
+async function drop(db: Db, challengeId: string, userId: string) {
+	for (const table of [s.challengeMember, s.challengeInvite])
+		await db
+			.delete(table)
+			.where(and(eq(table.challengeId, challengeId), eq(table.userId, userId)));
+}
+
+export const challengesRouter = router({
+	/** Yours, the ones you're in or invited to, and those open to everyone that aren't over. */
+	list: protectedProcedure
+		.input(z.object({ today: pastDay }))
+		.query(async ({ ctx, input }) => {
+			const me = ctx.session.user.id;
+			const c = s.challenge;
+			const mine = (
+				table: typeof s.challengeMember | typeof s.challengeInvite,
+			) =>
+				exists(
+					ctx.db
+						.select({ one: sql`1` })
+						.from(table)
+						.where(and(eq(table.challengeId, c.id), eq(table.userId, me))),
+				);
+			const joined = mine(s.challengeMember);
+			const invited = mine(s.challengeInvite);
+			return ctx.db
+				.select({
+					id: c.id,
+					name: c.name,
+					color: c.color,
+					kind: c.kind,
+					target: c.target,
+					period: c.period,
+					startsOn: c.startsOn,
+					endsOn: c.endsOn,
+					open: c.open,
+					creator: s.user.name,
+					isMine: sql<boolean>`${c.userId} = ${me}`,
+					joined: sql<boolean>`${joined}`,
+					invited: sql<boolean>`${invited}`,
+					people: ctx.db.$count(
+						s.challengeMember,
+						eq(s.challengeMember.challengeId, c.id),
+					),
+				})
+				.from(c)
+				.innerJoin(s.user, eq(s.user.id, c.userId))
+				.where(
+					or(
+						eq(c.userId, me),
+						joined,
+						invited,
+						and(c.open, gte(c.endsOn, input.today)),
+					),
+				)
+				.orderBy(desc(joined), desc(c.createdAt))
+				.limit(200); // ponytail: no paging or search until there are that many
+		}),
+
+	/** One challenge with everyone in it. Who did what outside its dates stays private. */
+	get: publicProcedure
+		.input(z.object({ id: z.uuid(), today: pastDay }))
+		.query(async ({ ctx, input: { id, today } }) => {
+			const me = ctx.session?.user.id;
+			const { challenge, isMine, joined } = await visible(ctx.db, id, me);
+			const { userId: creatorId, createdAt: _, ...about } = challenge;
+			const m = s.challengeMember;
+			const [creator, members, invites] = await Promise.all([
+				ctx.db
+					.select({ name: s.user.name })
+					.from(s.user)
+					.where(eq(s.user.id, creatorId)),
+				ctx.db
+					.select({
+						userId: m.userId,
+						username: s.user.name,
+						habitId: m.habitId,
+						since: s.habit.since,
+					})
+					.from(m)
+					.innerJoin(s.user, eq(s.user.id, m.userId))
+					.innerJoin(s.habit, eq(s.habit.id, m.habitId))
+					.where(eq(m.challengeId, id))
+					.orderBy(asc(m.joinedAt)),
+				isMine
+					? ctx.db
+							.select({ userId: s.user.id, username: s.user.name })
+							.from(s.challengeInvite)
+							.innerJoin(s.user, eq(s.user.id, s.challengeInvite.userId))
+							.where(eq(s.challengeInvite.challengeId, id))
+							.orderBy(asc(s.challengeInvite.createdAt))
+					: [],
+			]);
+			const e = s.habitEntry;
+			const entries = new Map<string, Entries>();
+			if (members.length)
+				for (const { habitId, day, count } of await ctx.db
+					.select({ habitId: e.habitId, day: e.day, count: e.count })
+					.from(e)
+					.where(
+						and(
+							inArray(
+								e.habitId,
+								members.map((member) => member.habitId),
+							),
+							between(e.day, challenge.startsOn, challenge.endsOn),
+						),
+					)) {
+					const days = entries.get(habitId) ?? {};
+					days[day] = count;
+					entries.set(habitId, days);
+				}
+			const inIt = new Set(members.map((member) => member.userId));
+			return {
+				...about,
+				creator: creator[0]?.name ?? "",
+				isMine,
+				joined,
+				total: challengeTotal(challenge),
+				/** The highest score first; whoever joined earlier goes first on a tie. */
+				members: members
+					.map(({ userId, username, habitId, since }) => ({
+						username,
+						isMe: userId === me,
+						days: challengeDays(
+							challenge,
+							{ since, entries: entries.get(habitId) ?? {} },
+							today,
+						),
+					}))
+					.sort((a, b) => b.days.length - a.days.length),
+				/** Asked but not in yet. Only the person who made it sees this. */
+				invited: invites
+					.filter((invite) => !inIt.has(invite.userId))
+					.map((invite) => invite.username),
+			};
+		}),
+
+	create: protectedProcedure.input(fields).mutation(async ({ ctx, input }) => {
+		const [added] = await ctx.db
+			.insert(s.challenge)
+			.values({ ...input, userId: ctx.session.user.id })
+			.returning({ id: s.challenge.id });
+		if (!added) throw notFound();
+		return added;
+	}),
+
+	/** Everyone's habits, scores and history stay theirs; only the challenge goes. */
+	remove: protectedProcedure
+		.input(z.object({ id: z.uuid() }))
+		.mutation(async ({ ctx, input }) => {
+			await ownChallenge(ctx.db, input.id, ctx.session.user.id);
+			await ctx.db.delete(s.challenge).where(eq(s.challenge.id, input.id));
+		}),
+
+	/** Tracks it with one of your habits, or with a new one named after the challenge. */
+	join: protectedProcedure
+		.input(
+			z.object({ id: z.uuid(), habitId: z.uuid().nullable(), today: pastDay }),
+		)
+		.mutation(async ({ ctx, input }) => {
+			const me = ctx.session.user.id;
+			const { challenge, joined } = await visible(ctx.db, input.id, me);
+			if (joined) return;
+			const { kind, target, period, name, endsOn } = challenge;
+			if (endsOn < input.today) throw refuse("This challenge is over.");
+			if (input.habitId) {
+				const habit = await ownHabit(ctx.db, me, input.habitId);
+				if (habit.archivedAt || habit.kind !== kind)
+					throw refuse("That habit doesn’t fit this challenge.");
+				// A plain tick can never reach "3 times a day".
+				if (
+					period === "day" &&
+					target > 1 &&
+					(habit.period !== "day" || habit.target < 2)
+				)
+					throw refuse("That habit is only ticked once a day.");
+			}
+			await ctx.db.transaction(async (tx) => {
+				const habitId =
+					input.habitId ??
+					(await addHabit(tx as unknown as Db, me, {
+						name,
+						areaId: null,
+						kind,
+						target,
+						period,
+						weight: 1,
+						since: kind === "keep" ? null : input.today,
+					}));
+				await tx
+					.insert(s.challengeMember)
+					.values({ challengeId: input.id, userId: me, habitId })
+					.onConflictDoNothing();
+			});
+		}),
+
+	/** The habit stays, with everything logged for it. */
+	leave: protectedProcedure
+		.input(z.object({ id: z.uuid() }))
+		.mutation(async ({ ctx, input }) => {
+			const me = ctx.session.user.id;
+			await drop(ctx.db, input.id, me);
+		}),
+
+	invite: protectedProcedure
+		.input(z.object({ id: z.uuid(), username }))
+		.mutation(async ({ ctx, input }) => {
+			const me = ctx.session.user.id;
+			await ownChallenge(ctx.db, input.id, me);
+			const userId = await findPerson(ctx.db, input.username, me);
+			await ctx.db
+				.insert(s.challengeInvite)
+				.values({ challengeId: input.id, userId })
+				.onConflictDoNothing();
+		}),
+
+	/** Takes back an invite, or takes them off the leaderboard. They keep their habit. */
+	removePerson: protectedProcedure
+		.input(z.object({ id: z.uuid(), username }))
+		.mutation(async ({ ctx, input }) => {
+			const me = ctx.session.user.id;
+			await ownChallenge(ctx.db, input.id, me);
+			const userId = await findPerson(ctx.db, input.username, me);
+			await drop(ctx.db, input.id, userId);
+		}),
+});
