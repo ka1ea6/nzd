@@ -1,0 +1,27 @@
+{
+	"name": "@nzd/db",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts",
+		"./schema": "./src/schema.ts",
+		"./rules": "./src/rules.ts"
+	},
+	"scripts": {
+		"generate": "drizzle-kit generate",
+		"migrate": "drizzle-kit migrate",
+		"studio": "drizzle-kit studio",
+		"typecheck": "tsc",
+		"test": "node --test \"src/**/*.test.ts\""
+	},
+	"dependencies": {
+		"drizzle-orm": "catalog:",
+		"pg": "8.23.1"
+	},
+	"devDependencies": {
+		"@types/node": "catalog:",
+		"@types/pg": "8.23.1",
+		"drizzle-kit": "0.31.11",
+		"typescript": "catalog:"
+	}
+}
