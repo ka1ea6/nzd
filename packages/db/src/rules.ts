@@ -1,0 +1,395 @@
+// Pure day and streak rules shared by the API and the web app. No imports: the browser bundles this.
+
+/** A calendar day as "2026-12-24", with no time or timezone. Compares correctly as text. */
+export type Day = string;
+
+/** keep: something to do more of. stop: something to do less of, where only slips are logged. */
+export const KINDS = ["keep", "stop"] as const;
+export type Kind = (typeof KINDS)[number];
+
+export const PERIODS = ["day", "week", "month", "year"] as const;
+export type Period = (typeof PERIODS)[number];
+
+/** An area's colour, in the order new areas get them. The web app decides what each looks like. */
+export const COLORS = [
+	"green",
+	"yellow",
+	"blue",
+	"pink",
+	"orange",
+	"purple",
+] as const;
+export type Color = (typeof COLORS)[number];
+/** What the browser's own colour picker gives. */
+export const CUSTOM_COLOR = /^#[0-9a-f]{6}$/;
+
+/** The highest "keep" target. Only daily habits count more than one a day; the rest are ticks. */
+export const MAX_TARGET: Record<Period, number> = {
+	day: 99,
+	week: 7,
+	month: 28,
+	year: 365,
+};
+/** The most a habit can count in one day. */
+export const MAX_COUNT = 99;
+/** The most steps a habit can be worth. */
+export const MAX_WEIGHT = 5;
+/** The longest a challenge can run, in days. */
+export const MAX_DURATION = 366;
+export const FIRST_DAY: Day = "2000-01-01";
+
+export type Schedule = {
+	kind: Kind;
+	target: number;
+	period: Period;
+	since: Day | null;
+};
+/** Day to count: ticks, glasses of water, or slips. */
+export type Entries = Record<Day, number>;
+/** Days a habit is on hold, both ends included. No `until` means until it's resumed. */
+export type Pause = { from: Day; until: Day | null };
+export type Tracked = Schedule & {
+	entries: Entries;
+	pauses: readonly Pause[];
+};
+
+const toDay = (ms: number): Day => new Date(ms).toISOString().slice(0, 10);
+const toMs = (day: Day) => Date.parse(`${day}T00:00:00Z`);
+const DAY_MS = 86_400_000;
+
+export function isDay(text: string) {
+	return (
+		/^\d{4}-\d{2}-\d{2}$/.test(text) &&
+		!Number.isNaN(toMs(text)) &&
+		toDay(toMs(text)) === text
+	);
+}
+
+export const addDays = (day: Day, n: number) => toDay(toMs(day) + n * DAY_MS);
+export const daysBetween = (from: Day, to: Day) =>
+	(toMs(to) - toMs(from)) / DAY_MS;
+
+/** The calendar day it is in a timezone. */
+export function dayIn(timeZone: string | undefined, at = new Date()): Day {
+	const parts = new Intl.DateTimeFormat("en", {
+		timeZone,
+		year: "numeric",
+		month: "2-digit",
+		day: "2-digit",
+	}).formatToParts(at);
+	const get = (type: string) => parts.find((p) => p.type === type)?.value;
+	return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+/** The first day of the period `day` falls in. Weeks start on Monday. */
+export function periodStart(day: Day, period: Period): Day {
+	if (period === "week")
+		return addDays(day, -((new Date(toMs(day)).getUTCDay() + 6) % 7));
+	if (period === "month") return `${day.slice(0, 7)}-01`;
+	if (period === "year") return `${day.slice(0, 4)}-01-01`;
+	return day;
+}
+
+/** The last day of the period `day` falls in. */
+export function periodEnd(day: Day, period: Period): Day {
+	if (period === "day") return day;
+	// Far enough to land in the next period, wherever this one starts.
+	const next = { week: 7, month: 31, year: 366 }[period];
+	return addDays(
+		periodStart(addDays(periodStart(day, period), next), period),
+		-1,
+	);
+}
+
+export const isPaused = (pauses: readonly Pause[], day: Day) =>
+	pauses.some((p) => p.from <= day && (!p.until || day <= p.until));
+
+/** A weekly, monthly or yearly habit is ticked at most once a day, whatever was stored before. */
+const amount = ({ kind, period }: Schedule, n: number) =>
+	kind === "keep" && period !== "day" ? Math.min(n, 1) : n;
+
+/** How often it happened in the period `day` falls in. */
+export function countIn(habit: Tracked, day: Day) {
+	const start = periodStart(day, habit.period);
+	let sum = 0;
+	for (const [d, n] of Object.entries(habit.entries))
+		if (periodStart(d, habit.period) === start) sum += amount(habit, n);
+	return sum;
+}
+
+/** Totals per period start, up to `day` and ignoring anything before `since`. */
+function totalsTo(habit: Tracked, day: Day) {
+	const { period, since, entries } = habit;
+	const from = since && periodStart(since, period);
+	const totals = new Map<Day, number>();
+	for (const [d, n] of Object.entries(entries)) {
+		const start = periodStart(d, period);
+		if (d <= day && (!from || start >= from))
+			totals.set(start, (totals.get(start) ?? 0) + amount(habit, n));
+	}
+	return totals;
+}
+
+/** Days from `from` to `to` that were paused and have nothing logged. */
+function pausedDays({ pauses, entries }: Tracked, from: Day, to: Day) {
+	let n = 0;
+	if (pauses.length)
+		for (let d = from; d <= to; d = addDays(d, 1))
+			if (!entries[d] && isPaused(pauses, d)) n++;
+	return n;
+}
+
+/**
+ * How a period went. A pause excuses a miss only if ticking every paused day would have hit the
+ * target, so a week off doesn't write off a whole year.
+ */
+function verdict(habit: Tracked, start: Day, total: number) {
+	const { kind, target, period } = habit;
+	if (kind === "stop") return total <= target ? "hit" : "missed";
+	if (total >= target) return "hit";
+	const paused = pausedDays(habit, start, periodEnd(start, period));
+	const excused = period === "day" ? paused > 0 : total + paused >= target;
+	return excused ? "excused" : "missed";
+}
+
+const before = (start: Day, period: Period) =>
+	periodStart(addDays(start, -1), period);
+
+/** Slip days since the start, then `day` itself: the stretches between them are the clean runs. */
+const slipsTo = ({ since, entries }: Tracked, day: Day) =>
+	Object.keys(entries)
+		.filter((d) => d <= day && d >= (since ?? day))
+		.sort();
+
+/**
+ * The run of days, weeks, months or years as it stood on `day`.
+ * keep: periods in a row that hit the target. The current one counts once hit, and never breaks the
+ * run while it's unfinished. Excused periods neither count nor break it.
+ * stop, not at all: days since the last slip, or since `since`.
+ * stop, at most N: finished periods in a row within the limit; going over ends the run at once.
+ */
+export function habitStreak(habit: Tracked, day: Day) {
+	const { kind, target, period, since } = habit;
+	if (kind === "stop" && target === 0) {
+		const last = slipsTo(habit, day).at(-1) ?? since ?? day;
+		return Math.max(0, daysBetween(last, day));
+	}
+	const totals = totalsTo(habit, day);
+	const now = periodStart(day, period);
+	const current = verdict(habit, now, totals.get(now) ?? 0);
+	if (kind === "stop" && current === "missed") return 0;
+	let run = kind === "keep" && current === "hit" ? 1 : 0;
+	// "stop" always has a start. "keep" without one ends at the first miss, before any history.
+	const from = since ? periodStart(since, period) : "";
+	for (let p = before(now, period); p >= from; p = before(p, period)) {
+		const v = verdict(habit, p, totals.get(p) ?? 0);
+		if (v === "missed") break;
+		if (v === "hit") run++;
+	}
+	return run;
+}
+
+/**
+ * The longest run, and how many periods went to plan. `created` is the day the habit was added.
+ * For "keep", the first and current periods only count if they hit: neither was a full chance.
+ */
+export function habitRecord(habit: Tracked, created: Day, day: Day) {
+	const { kind, target, period, since } = habit;
+	let longest = habitStreak(habit, day);
+
+	if (kind === "stop" && target === 0) {
+		const start = since ?? day;
+		const slips = slipsTo(habit, day);
+		let last = start;
+		for (const d of slips) {
+			longest = Math.max(longest, daysBetween(last, d) - 1);
+			last = d;
+		}
+		const total = Math.max(0, daysBetween(start, day) + 1);
+		return { longest, hits: total - slips.length, total };
+	}
+
+	const totals = totalsTo(habit, day);
+	const now = periodStart(day, period);
+	const first = periodStart(
+		since ?? [created, ...totals.keys()].sort()[0] ?? day,
+		period,
+	);
+	let hits = 0;
+	let total = 0;
+	let run = 0;
+	for (let p = first; p <= now; p = addDays(periodEnd(p, period), 1)) {
+		const v = verdict(habit, p, totals.get(p) ?? 0);
+		if (v === "excused") continue;
+		if (kind === "keep" && v === "missed" && (p === first || p === now))
+			continue;
+		if (kind === "stop" && v === "hit" && p === now) continue;
+		total++;
+		run = v === "hit" ? run + 1 : 0;
+		if (v === "hit") hits++;
+		longest = Math.max(longest, run);
+	}
+	return { longest, hits, total };
+}
+
+/**
+ * What a weekly, monthly or yearly habit still needs, or null if it's safe. `spare` is how many days
+ * could still be missed: 0 means every one left, and below 0 is too late.
+ */
+export function due(habit: Tracked, day: Day) {
+	const { kind, target, period, entries, pauses } = habit;
+	if (kind === "stop" || period === "day") return null;
+	const by = periodEnd(day, period);
+	const needed =
+		target -
+		countIn(habit, day) -
+		pausedDays(habit, periodStart(day, period), by);
+	if (needed <= 0) return null;
+	let open = 0;
+	for (let d = day; d <= by; d = addDays(d, 1))
+		if (!entries[d] && !isPaused(pauses, d)) open++;
+	return { needed, by, spare: open - needed };
+}
+
+/** How often it happened from one day to another, both included. */
+export function countBetween(entries: Entries, from: Day, to: Day) {
+	let sum = 0;
+	for (const [d, n] of Object.entries(entries))
+		if (d >= from && d <= to) sum += n;
+	return sum;
+}
+
+/** Runs of days that weren't zero. An unfinished today doesn't break the current one. */
+export function dayStreaks(days: ReadonlySet<Day>, today: Day) {
+	let longest = 0;
+	let run = 0;
+	for (const d of [...days].sort()) {
+		run = days.has(addDays(d, -1)) ? run + 1 : 1;
+		longest = Math.max(longest, run);
+	}
+	let current = 0;
+	for (
+		let d = days.has(today) ? today : addDays(today, -1);
+		days.has(d);
+		d = addDays(d, -1)
+	)
+		current++;
+	return { current, longest };
+}
+
+type History = {
+	habits: readonly { areaId: string | null; kind: Kind; entries: Entries }[];
+	wins: readonly { areaId: string | null; day: Day }[];
+};
+
+/**
+ * How many things were done each day, in one area, outside any area (null) or in all. Any of them
+ * stops the day being a zero.
+ * A habit is one thing however often it's ticked. Slips don't count, and neither does a clean day.
+ */
+export function doneByDay({ habits, wins }: History, areaId?: string | null) {
+	const here = (item: { areaId: string | null }) =>
+		areaId === undefined || item.areaId === areaId;
+	const done: Entries = {};
+	const add = (day: Day) => {
+		done[day] = (done[day] ?? 0) + 1;
+	};
+	for (const h of habits)
+		if (h.kind === "keep" && here(h))
+			for (const day of Object.keys(h.entries)) add(day);
+	for (const w of wins) if (here(w)) add(w.day);
+	return done;
+}
+
+/**
+ * Each day's counter: steps forward for what was done, steps back for slips. A habit moves it by its
+ * weight once a day, however often it's logged, and a one-off by 1. It never decides whether a day
+ * is a zero: only `doneByDay` does.
+ */
+export function stepsByDay({
+	habits,
+	wins,
+}: {
+	habits: readonly { kind: Kind; weight: number; entries: Entries }[];
+	wins: readonly { day: Day }[];
+}) {
+	const steps: Record<Day, { forward: number; back: number }> = {};
+	const on = (day: Day) => {
+		steps[day] ??= { forward: 0, back: 0 };
+		return steps[day];
+	};
+	for (const { kind, weight, entries } of habits)
+		for (const day of Object.keys(entries))
+			on(day)[kind === "keep" ? "forward" : "back"] += weight;
+	for (const { day } of wins) on(day).forward += 1;
+	return steps;
+}
+
+/** Weeks in a row with at least one thing done in the area, whether a habit or a one-off. */
+export const areaStreak = (history: History, areaId: string, day: Day) =>
+	habitStreak(
+		{
+			kind: "keep",
+			target: 1,
+			period: "week",
+			since: null,
+			entries: doneByDay(history, areaId),
+			pauses: [],
+		},
+		day,
+	);
+
+/**
+ * What a challenge asks for. keep: every day (`target` times that day) or `target` days a week.
+ * stop: not at all.
+ */
+export type Challenge = {
+	kind: Kind;
+	target: number;
+	period: Period;
+	startsOn: Day;
+	endsOn: Day;
+};
+
+/** The most days anyone can score. Weeks run from the first day, whatever weekday that is. */
+export function challengeTotal({
+	period,
+	target,
+	startsOn,
+	endsOn,
+}: Challenge) {
+	const days = daysBetween(startsOn, endsOn) + 1;
+	if (period !== "week") return days;
+	return Math.floor(days / 7) * target + Math.min(days % 7, target);
+}
+
+/**
+ * The days that count for one person, oldest first. Extra days in a week don't, so nobody gets ahead
+ * by overdoing it. A clean day counts once it's over, and only from the day they started.
+ */
+export function challengeDays(
+	{ kind, target, period, startsOn, endsOn }: Challenge,
+	{ since, entries }: { since: Day | null; entries: Entries },
+	today: Day,
+): Day[] {
+	const days: Day[] = [];
+	if (kind === "stop") {
+		const from = since && since > startsOn ? since : startsOn;
+		for (let d = from; d <= endsOn && d < today; d = addDays(d, 1))
+			if (!entries[d]) days.push(d);
+		return days;
+	}
+	const weeks = new Map<number, number>();
+	for (const d of Object.keys(entries).sort()) {
+		if (d < startsOn || d > endsOn) continue;
+		if (period === "day") {
+			if ((entries[d] ?? 0) >= target) days.push(d);
+			continue;
+		}
+		const week = Math.floor(daysBetween(startsOn, d) / 7);
+		const n = weeks.get(week) ?? 0;
+		weeks.set(week, n + 1);
+		if (n < target) days.push(d);
+	}
+	return days;
+}
