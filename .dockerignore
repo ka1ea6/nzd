@@ -1,0 +1,10 @@
+.git
+.github
+.env.production
+.env.production.next
+backups
+**/.next
+**/.turbo
+**/node_modules
+**/.env
+**/.env.local

@@ -79,3 +79,22 @@ It needs a VAPID key pair in `apps/api/.env`: run `bun run --cwd apps/api push:k
 ## Accounts
 
 A username and a password. Better Auth needs an email, so `apps/api/src/auth.ts` gives each account a placeholder nobody reads. That means there's no password reset.
+
+## Deploying
+
+Every push to `main` runs `.github/workflows/deploy.yml`. It copies the code to the VPS, builds the images there (`docker/`), backs up Postgres, runs the migrations, restarts and checks that the site answers. The containers listen on `127.0.0.1:5400` (API) and `127.0.0.1:5402` (web), and the VPS's own Caddy puts them on one domain, so the web app and the API share cookies without any extra setup.
+
+Once, before the first push:
+
+1. **DNS:** an `A` record for `nzd.ka1ea6.space` with the VPS's address.
+2. **Caddy:** add the block from `Caddyfile` to the VPS's Caddy config, then `caddy reload`.
+3. **GitHub, Settings, Environments, `production`:**
+   - Variables: `VPS_HOST`, `VPS_PORT` (22 if unset), `VPS_USER`, `DEPLOY_PATH` (a folder of its own, such as `/srv/nzd`: the deploy deletes anything in it that isn't in the repo), `WEB_DOMAIN`.
+   - Secrets for the VPS: `VPS_SSH_PRIVATE_KEY`, `VPS_KNOWN_HOSTS`, `VPS_PASSWORD`.
+   - Secrets for the app, new ones rather than those in `apps/api/.env`: `POSTGRES_PASSWORD` and `BETTER_AUTH_SECRET` (`openssl rand -base64 32` for each), `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` (`bun run --cwd apps/api push:keys`).
+
+Keep those four. Postgres only reads its password the first time it starts, a new auth secret logs everyone out, and new push keys end everyone's reminders.
+
+**Rolling back:** on the VPS, `docker tag nzd-api:<old-sha> nzd-api:latest`, the same for `nzd-web`, then `docker compose --env-file .env.production -f compose.production.yml up -d --no-deps api web`. That doesn't undo a migration.
+
+**Backups:** each deploy saves the database first, to `backups/pre-<sha>.sql.gz` on the VPS, and keeps the last 7. Nothing is saved between deploys or copied off the VPS.

@@ -1,0 +1,8 @@
+# Add this block to the VPS host's Caddy config, next to the other sites, then `caddy reload`.
+# One domain serves everything: accounts (/api) and data (/trpc) go to the API, the rest to Next.
+nzd.ka1ea6.space {
+	encode zstd gzip
+	reverse_proxy /api/* 127.0.0.1:5400
+	reverse_proxy /trpc/* 127.0.0.1:5400
+	reverse_proxy 127.0.0.1:5402
+}

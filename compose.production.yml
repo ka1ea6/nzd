@@ -1,0 +1,100 @@
+# Production on the VPS (see README "Deploying"). The host's Caddy proxies WEB_DOMAIN to these loopback ports.
+# Not called "nzd": that's the development database's project, and they mustn't share a volume.
+name: ${COMPOSE_PROJECT_NAME:-nzd-production}
+
+x-api-env: &api-env
+  NODE_ENV: production
+  PORT: "4100"
+  # The password percent-encoded by the deploy (base64 passwords contain "/" and "+").
+  DATABASE_URL: postgres://nzd:${POSTGRES_PASSWORD_URL}@postgres:5432/nzd
+  BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET}
+  BETTER_AUTH_URL: https://${WEB_DOMAIN}
+  WEB_ORIGINS: https://${WEB_DOMAIN}
+  TRUST_PROXY: "1" # Caddy, or Next for the pages it renders
+  VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY}
+  VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: nzd
+      POSTGRES_USER: nzd
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nzd -d nzd"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  migrate:
+    image: nzd-api:latest
+    pull_policy: never
+    environment: *api-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    working_dir: /app
+    command: ["node", "packages/db/src/migrate.ts"]
+    restart: "no"
+
+  api:
+    image: nzd-api:latest
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    restart: unless-stopped
+    environment: *api-env
+    ports:
+      - "127.0.0.1:5400:4100"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4100/trpc/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  web:
+    image: nzd-web:latest
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: https://${WEB_DOMAIN}
+    restart: unless-stopped
+    environment:
+      API_INTERNAL_URL: http://api:4100 # server-rendered pages skip the public internet
+    ports:
+      - "127.0.0.1:5402:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/sign-in').then((r) => process.exit(r.status < 500 ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+volumes:
+  postgres_data:

@@ -1,0 +1,113 @@
+name: Deploy
+
+# Copy the checkout to the VPS, build there, back up the DB, migrate, restart, verify.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: production-deployment
+      cancel-in-progress: false
+    env:
+      RELEASE_SHA: ${{ github.sha }}
+      VPS_HOST: ${{ vars.VPS_HOST }}
+      VPS_PORT: ${{ vars.VPS_PORT || '22' }}
+      VPS_USER: ${{ vars.VPS_USER }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+      WEB_DOMAIN: ${{ vars.WEB_DOMAIN }}
+      SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+      SSHPASS: ${{ secrets.VPS_PASSWORD }}
+      POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+      BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+      VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+      VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure SSH
+        run: |
+          for name in VPS_HOST VPS_USER DEPLOY_PATH WEB_DOMAIN SSH_PRIVATE_KEY SSH_KNOWN_HOSTS SSHPASS POSTGRES_PASSWORD BETTER_AUTH_SECRET VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY; do
+            [ -n "${!name}" ] || { echo "::error::Set $name in the production environment"; exit 1; }
+          done
+          [[ "$VPS_HOST" =~ ^[A-Za-z0-9.-]+$ ]]
+          [[ "$VPS_USER" =~ ^[A-Za-z_][A-Za-z0-9_-]*$ ]]
+          [[ "$VPS_PORT" =~ ^[0-9]+$ ]]
+          [[ "$DEPLOY_PATH" == /* ]]
+          [[ "$WEB_DOMAIN" =~ ^[A-Za-z0-9.-]+$ ]]
+          (( ${#BETTER_AUTH_SECRET} >= 32 )) || { echo "::error::BETTER_AUTH_SECRET must be at least 32 characters (openssl rand -base64 32)"; exit 1; }
+          sudo apt-get update
+          sudo apt-get install -y rsync sshpass
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_ed25519 ~/.ssh/known_hosts
+      - name: Copy release
+        run: |
+          remote="$VPS_USER@$VPS_HOST"
+          ssh_options="-i $HOME/.ssh/id_ed25519 -p $VPS_PORT -o StrictHostKeyChecking=yes"
+          sshpass -e ssh $ssh_options "$remote" "mkdir -p '$DEPLOY_PATH'"
+          rsync -az --delete \
+            --exclude .git \
+            --exclude .github \
+            --exclude .env.production \
+            --exclude backups \
+            --exclude node_modules \
+            --filter=':- .gitignore' \
+            -e "sshpass -e ssh $ssh_options" \
+            ./ "$remote:$DEPLOY_PATH/"
+      - name: Write production environment
+        run: |
+          quote() {
+            local value=${1//\\/\\\\}
+            value=${value//\"/\\\"}
+            value=${value//\$/\$\$}
+            printf '"%s"' "$value"
+          }
+          # The password goes into DATABASE_URL too, where "/", "+", "@" etc. must be percent-encoded.
+          POSTGRES_PASSWORD_URL=$(jq -rn --arg v "$POSTGRES_PASSWORD" '$v | @uri')
+          {
+            printf 'COMPOSE_PROJECT_NAME=nzd-production\n'
+            for name in WEB_DOMAIN POSTGRES_PASSWORD POSTGRES_PASSWORD_URL BETTER_AUTH_SECRET VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY; do
+              printf '%s=%s\n' "$name" "$(quote "${!name}")"
+            done
+          } > /tmp/nzd.env
+          chmod 600 /tmp/nzd.env
+          sshpass -e scp -i ~/.ssh/id_ed25519 -P "$VPS_PORT" -o StrictHostKeyChecking=yes /tmp/nzd.env "$VPS_USER@$VPS_HOST:$DEPLOY_PATH/.env.production.next"
+          rm /tmp/nzd.env
+      - name: Deploy
+        run: |
+          echo "Deploying $RELEASE_SHA"
+          sshpass -e ssh -i ~/.ssh/id_ed25519 -p "$VPS_PORT" -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=6 "$VPS_USER@$VPS_HOST" "DEPLOY_PATH='$DEPLOY_PATH' RELEASE_SHA='$RELEASE_SHA' bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd "$DEPLOY_PATH"
+          chmod 600 .env.production.next
+          mv .env.production.next .env.production
+          compose="docker compose --env-file .env.production -f compose.production.yml"
+          $compose config --quiet
+          $compose build --pull api web
+          # Rollback = retag an older SHA as latest, then `up -d --no-deps api web`.
+          for image in nzd-api nzd-web; do
+            docker tag "$image:latest" "$image:$RELEASE_SHA"
+          done
+          $compose up -d --wait --wait-timeout 120 postgres
+          mkdir -p backups
+          $compose exec -T postgres pg_dump -U nzd nzd </dev/null | gzip > "backups/pre-${RELEASE_SHA}.sql.gz"
+          ls -1t backups/pre-*.sql.gz | tail -n +8 | xargs -r rm --
+          $compose run --rm -T --interactive=false migrate </dev/null
+          $compose up -d --no-deps --remove-orphans --wait --wait-timeout 180 api web
+          $compose ps
+          for image in nzd-api nzd-web; do
+            docker image ls "$image" --format '{{.Tag}}' | awk '$0 != "latest"' | tail -n +4 | xargs -r -I{} docker rmi "$image:{}"
+          done
+          docker image prune -f
+          REMOTE
+          curl --fail --retry 12 --retry-delay 5 --retry-all-errors "https://$WEB_DOMAIN/sign-in" >/dev/null
+          curl --fail --retry 12 --retry-delay 5 --retry-all-errors "https://$WEB_DOMAIN/trpc/health" >/dev/null
