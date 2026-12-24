@@ -1,0 +1,81 @@
+# No Zero Days
+
+Track your habits, and do at least one thing a day. Next.js 16 + shadcn/ui on the front, Express 5 + tRPC 11 on the back, Drizzle on Postgres, and Better Auth for accounts. Same layout as `yo-village`.
+
+```
+apps/api      Express + tRPC + Better Auth                               :4200
+apps/web      Next.js App Router + shadcn/ui + TanStack Query            :3200
+packages/db   Drizzle schema, migrations, and the day and streak rules
+compose.yml   Postgres for local development                             :5436
+```
+
+## Getting started
+
+Needs Bun, Docker and Node 24 (`fnm use` reads `.node-version`). The API has no build step: Node runs its TypeScript directly, which is why imports in `apps/api` and `packages/db` end in `.ts`.
+
+```sh
+bun install
+bun db:up                                    # start Postgres in Docker
+cp apps/api/.env.example apps/api/.env       # then set BETTER_AUTH_SECRET (openssl rand -base64 32)
+cp apps/web/.env.example apps/web/.env.local
+bun run --cwd apps/api push:keys               # optional: paste into apps/api/.env for reminders
+bun db:migrate
+bun dev                                      # http://localhost:3200
+```
+
+| Command                                   | What it does                                                                  |
+| ----------------------------------------- | ----------------------------------------------------------------------------- |
+| `bun run test`                            | Streak rules, then the API against the local database with throwaway accounts |
+| `bun typecheck`, `bun lint`, `bun format` | Types and Biome                                                               |
+| `bun db:generate`, `bun db:migrate`       | Write a migration after changing the schema, then apply it                    |
+
+## The rules
+
+All of them live in `packages/db/src/rules.ts`, which the web app and the API share. Nothing derived is stored: the API sends the whole history and the browser works out every count and streak.
+
+- **Zero day:** a day with no habit ticked and no one-off written down. Slips don't count, and neither does a clean day. A habit is one thing however often it's ticked, so 8 glasses of water is one, and so is the first.
+- **The day's counter:** steps forward minus steps back. A habit moves it by its weight (1 to 5) once a day, however often it's logged: forward when you do it, back when you slip or use up some of a limit. A one-off is 1. It can go below zero, and never decides whether the day was a zero. Changing a weight changes past days too.
+- **Current run:** days in a row that weren't zero. An unfinished today doesn't break it.
+- **Keep doing:** a target per day, week, month or year, ticked at most once a day unless the target is several a day. The streak is periods in a row that hit the target. An unfinished period never breaks it.
+- **Stop doing, not at all:** the streak is days since the last slip.
+- **Stop doing, at most N:** the streak is finished periods in a row within the limit. Going over ends it at once.
+- **Pauses** (keep doing only): a paused day excuses a miss only if ticking it would have hit the target, so a week off covers a missed week but not a whole year. Excused periods neither count nor break the streak.
+- **At risk:** a weekly, monthly or yearly habit that can afford to miss at most one more day. It moves to the top of its area.
+- **Areas:** you add your own, each with a colour. The streak is weeks in a row with something done, whether a habit or a one-off. Weeks start on Monday.
+- **Changing a schedule** sets `habit.since`, and streaks ignore everything before it.
+- **Habits are archived, never deleted,** because deleting one would turn past days back into zeros.
+
+Days are plain dates in the person's own timezone, which the browser keeps in a `tz` cookie.
+
+## Sharing
+
+An area or a habit can be shared with people by username, and with anyone who has its link (`apps/api/src/trpc/routers/shares.ts`). Both open the same read-only page, `/s/<id>`.
+
+- An area brings its habits, streaks and one-offs. A habit brings only itself.
+- Notes on what set off a slip are never sent to anyone else.
+- Turning a link off kills it for good; turning it on again makes a new one.
+- What someone isn't allowed to see answers "not found", the same as if it didn't exist.
+
+## Challenges
+
+Something to do or avoid together for 1 to 366 days, either invite only or open to everyone, signed out visitors included (`apps/api/src/trpc/routers/challenges.ts`).
+
+- Joining makes a habit in the person's own tracker, or uses one they already have. Their score is worked out from what they log there, so nothing is ticked twice.
+- The score is days that count: a day that hit the target, up to N days a week, or a clean day once it's over. Weeks run from the challenge's first day. Equal scores share a place.
+- Others see usernames and which days counted, never the amounts, notes or anything outside the dates.
+- It runs on honesty: past days can be filled in, as everywhere else in the app.
+- Leaving, or deleting the challenge, keeps everyone's habit and history.
+
+## Evening reminder
+
+Web push, sent by the API (`apps/api/src/push.ts`). Every minute, one query claims each person whose time has come and whose day, in their timezone, is still a zero. Each person hears at most once a day.
+
+It needs a VAPID key pair in `apps/api/.env`: run `bun run --cwd apps/api push:keys` once and keep it, because new keys end everyone's reminders. Without keys the app says reminders aren't set up. Browsers only allow notifications on `localhost` or over HTTPS, and iPhones only after the app is added to the home screen.
+
+## Installing it
+
+"Install the app" on the landing page and at the foot of every signed-in page opens the browser's own install prompt, or says how to do it where there isn't one (`apps/web/components/install.tsx`). Like notifications, installing needs `localhost` or HTTPS. Nothing is cached, so the installed app still needs a connection.
+
+## Accounts
+
+A username and a password. Better Auth needs an email, so `apps/api/src/auth.ts` gives each account a placeholder nobody reads. That means there's no password reset.
