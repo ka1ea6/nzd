@@ -1,19 +1,16 @@
-import {
-	addDays,
-	type Day,
-	FIRST_DAY,
-	periodEnd,
-	periodStart,
-} from "@nzd/db/rules";
+import { addDays, type Day, FIRST_DAY, periodStart } from "@nzd/db/rules";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import Link from "next/link";
-import { dayHref, longDay, monthTitle, signed, weekday } from "@/lib/format";
+import { ring } from "@/lib/colors";
+import { type Dates, dayHref, signed } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export type Mark = {
 	label: string;
 	/** A CSS background: the day counted. */
 	fill?: string;
+	/** The areas that moved, for the ring around it in a week. */
+	colors?: string[];
 	/** The day was a miss. */
 	missed?: boolean;
 	slips?: number;
@@ -22,6 +19,7 @@ export type Mark = {
 };
 
 type Shared = {
+	dates: Dates;
 	today: Day;
 	/** Days before this can't be missed, so they're blank. */
 	start: Day;
@@ -35,17 +33,18 @@ type Shared = {
 /** One day. It links to itself, unless it's still to come or from before the start. */
 function DaySquare({
 	d,
+	dates,
 	today,
 	start,
 	day,
 	mark,
 	readOnly,
 }: Shared & { d: Day }) {
-	const number = Number(d.slice(8));
+	const number = dates.date(d);
 	if (d > today || (d < start && d !== day))
 		return <span className="day">{number}</span>;
 	const { label, fill, missed, slips = 0 } = mark(d);
-	const text = `${longDay(d)}: ${label}`;
+	const text = `${dates.longDay(d)}: ${label}`;
 	const square = {
 		className: "day",
 		"data-filled": fill ? "" : undefined,
@@ -68,13 +67,33 @@ function DaySquare({
 	);
 }
 
+/** One day of the week, ringed in the colours of the areas that moved. */
+function DayRing({ d, dates, today, start, day, mark }: Shared & { d: Day }) {
+	const number = <span>{dates.date(d)}</span>;
+	if (d > today || (d < start && d !== day))
+		return <span className="day-ring">{number}</span>;
+	const { label, colors } = mark(d);
+	return (
+		<Link
+			href={dayHref(d, today)}
+			prefetch={false}
+			aria-current={d === day ? "date" : undefined}
+			aria-label={`${dates.longDay(d)}: ${label}`}
+			className="day-ring"
+			style={{ background: colors ? ring(colors) : "var(--line)" }}
+		>
+			{number}
+		</Link>
+	);
+}
+
 /** The week being looked at, with a way to the days around it. */
 export function Week(props: Shared & { day: Day }) {
-	const { day, today, start, mark } = props;
+	const { day, today, start, mark, dates } = props;
 	const monday = periodStart(day, "week");
 	const step = "mb-6 grid h-11 w-7 shrink-0 place-items-center rounded-lg";
 	return (
-		<nav aria-label="Days" className="week flex items-end gap-1">
+		<nav aria-label="Days" className="flex items-end gap-1">
 			{day > FIRST_DAY ? (
 				<Link
 					href={dayHref(addDays(day, -1), today)}
@@ -99,9 +118,9 @@ export function Week(props: Shared & { day: Day }) {
 									d === today && "font-bold text-foreground",
 								)}
 							>
-								{weekday(d).slice(0, 1)}
+								{dates.weekday(d).slice(0, 1)}
 							</span>
-							<DaySquare d={d} {...props} />
+							<DayRing d={d} {...props} />
 							<span aria-hidden="true" className="mt-1 block h-5 font-semibold">
 								{counts && signed(mark(d).score ?? 0)}
 							</span>
@@ -131,16 +150,20 @@ type Total = {
 	total?: (from: Day, to: Day) => number;
 };
 
-function Month({ of, total, ...shared }: Shared & Total & { of: Day }) {
-	const last = periodEnd(of, "month");
+function Month({
+	from,
+	to,
+	total,
+	...shared
+}: Shared & Total & { from: Day; to: Day }) {
 	const days: Day[] = [];
-	for (let d = of; d <= last; d = addDays(d, 1)) days.push(d);
-	const sum = total?.(of, last);
+	for (let d = from; d <= to; d = addDays(d, 1)) days.push(d);
+	const sum = total?.(from, to);
 	return (
 		<div className="month">
 			<div className="mb-2 flex items-baseline justify-between">
 				<h3 className="font-semibold! text-sm tracking-normal!">
-					{monthTitle(of)}
+					{shared.dates.monthTitle(from)}
 				</h3>
 				{!!sum && <span className="text-muted-foreground text-sm">{sum}</span>}
 			</div>
@@ -169,10 +192,9 @@ function Month({ of, total, ...shared }: Shared & Total & { of: Day }) {
 export function Year({ year, ...shared }: Shared & Total & { year: number }) {
 	return (
 		<div className="grid grid-cols-3 gap-x-5 gap-y-6 sm:grid-cols-4 sm:gap-x-7 md:grid-cols-6">
-			{Array.from({ length: 12 }, (_, i) => {
-				const of = `${year}-${String(i + 1).padStart(2, "0")}-01`;
-				return <Month key={of} of={of} {...shared} />;
-			})}
+			{shared.dates.months(year).map((month) => (
+				<Month key={month.from} {...month} {...shared} />
+			))}
 		</div>
 	);
 }

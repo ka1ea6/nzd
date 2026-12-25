@@ -1,37 +1,43 @@
 "use client";
 
+import { Collapsible } from "@base-ui/react/collapsible";
 import {
-	areaStreak,
 	type Day,
+	dayStreaks,
 	doneByDay,
 	due,
+	type Kind,
 	stepsByDay,
 } from "@nzd/db/rules";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { PencilIcon, Share2Icon } from "lucide-react";
+import { ChevronRightIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import { AreaDetails } from "@/components/area-details";
 import { AreaForm } from "@/components/area-form";
 import { Week } from "@/components/calendar";
-import { HabitChip } from "@/components/habit-chip";
 import { HabitForm } from "@/components/habit-form";
-import { YearRecord } from "@/components/record";
+import { HabitRow } from "@/components/habit-row";
 import { Sheet } from "@/components/reveal";
 import { ShareForm } from "@/components/share";
-import { WinChip, WinForm } from "@/components/wins";
-import { areaHex, dayFills, tint } from "@/lib/colors";
-import { longDay, plural, signed } from "@/lib/format";
+import { Button } from "@/components/ui/button";
+import { WinForm, WinLine, WinRow } from "@/components/wins";
+import { areaHex, tint } from "@/lib/colors";
+import { useDates } from "@/lib/dates";
+import { dayCalendar } from "@/lib/describe";
+import { plural } from "@/lib/format";
 import { useTRPC } from "@/lib/trpc/client";
 import type { Area, Habit } from "@/lib/types";
 import { useLocalDay } from "@/lib/use-local-day";
-import { cn } from "@/lib/utils";
 
 type Panel =
 	| { form: "habit"; areaId: string | null }
+	| { form: "details"; area?: Area }
 	| { form: "area"; area?: Area }
 	| { form: "share"; area: Area };
 
 function panelTitle(panel: Panel) {
+	if (panel.form === "details") return panel.area?.name ?? "Everything else";
 	if (panel.form === "habit") return "Add a habit";
 	if (panel.form === "share") return `Share ${panel.area.name}`;
 	return panel.area ? "Edit area" : "Add an area";
@@ -57,7 +63,7 @@ function atRisk(habit: Habit, day: Day) {
 	return !!left && left.spare >= 0 && left.spare <= 1;
 }
 
-/** One day, today or earlier: what was done in each area, and the record below it. */
+/** One day, today or earlier: what was done in each area, and a way to the year. */
 export function Tracker({
 	today,
 	day,
@@ -69,6 +75,7 @@ export function Tracker({
 }) {
 	useLocalDay(today);
 	const trpc = useTRPC();
+	const dates = useDates();
 	const { data } = useSuspenseQuery(trpc.tracked.queryOptions());
 	const [panel, setPanel] = useState<Panel>();
 	const [open, setOpen] = useState(false);
@@ -78,37 +85,13 @@ export function Tracker({
 	};
 	const close = () => setOpen(false);
 
-	const done = doneByDay(data);
-	const fills = dayFills(data);
-	const steps = stepsByDay(data);
-	const count = done[day] ?? 0;
+	const count = doneByDay(data)[day] ?? 0;
+	const steps = stepsByDay(data)[day];
+	const run = dayStreaks(new Set(Object.keys(doneByDay(data))), today).current;
 	const isToday = day === today;
 	// Nothing added or logged yet.
 	const isNew =
 		isToday && !data.areas.length && !data.habits.length && !data.wins.length;
-	// Days before you joined aren't zeros, unless you filled in something earlier.
-	const start = [joined, ...Object.keys(done)].reduce((a, b) =>
-		a < b ? a : b,
-	);
-	const calendar = {
-		today,
-		start,
-		day,
-		mark: (d: Day) => {
-			const n = done[d] ?? 0;
-			const { forward = 0, back = 0 } = steps[d] ?? {};
-			const score = forward - back;
-			if (n > 0)
-				return {
-					score,
-					fill: fills[d],
-					label: `${n} done, counter at ${signed(score)}`,
-				};
-			return d === today
-				? { score, label: "nothing yet" }
-				: { score, missed: true, label: "zero day" };
-		},
-	};
 
 	// Archived habits still show on the days they were done.
 	const habits = data.habits.filter(
@@ -121,76 +104,58 @@ export function Tracker({
 
 	const block = (name: string, area?: Area) => {
 		const areaId = area?.id ?? null;
-		const streak = area ? areaStreak(data, area.id, day) : 0;
+		const inside = habits.filter((h) => h.areaId === areaId);
+		const wins = data.wins.filter((w) => w.day === day && w.areaId === areaId);
+		// Things outside any area only take up room when there are some.
+		if (!area && data.areas.length && !inside.length && !wins.length)
+			return null;
+		const rows = (kind: Kind) =>
+			inside
+				.filter((h) => h.kind === kind)
+				.map((habit) => <HabitRow key={habit.id} habit={habit} day={day} />);
 		return (
-			<section
+			<Collapsible.Root
 				key={areaId}
-				aria-label={name}
-				className="tile flex flex-col"
+				className="folder"
 				style={tint(areaHex(area))}
 			>
-				<div className="mb-3 flex min-h-8 items-center gap-3">
-					<h2 className="wrap-anywhere">{name}</h2>
-					<span className="ml-auto text-right text-sm leading-tight">
-						{streak > 0 && `${plural(streak, "week")} in a row`}
-					</span>
-					{area && (
-						<div className="-mr-1.5 flex shrink-0">
-							<button
-								type="button"
-								aria-label={`Share the area ${name}`}
-								onClick={() => show({ form: "share", area })}
-								className="grid size-9 place-items-center rounded-lg"
-							>
-								<Share2Icon className="size-4" />
-							</button>
-							<button
-								type="button"
-								aria-label={`Edit the area ${name}`}
-								onClick={() => show({ form: "area", area })}
-								className="grid size-9 place-items-center rounded-lg"
-							>
-								<PencilIcon className="size-4" />
-							</button>
-						</div>
-					)}
-				</div>
-				<ul className="chips">
-					{habits
-						.filter((h) => h.areaId === areaId)
-						.map((habit) => (
-							<HabitChip
-								key={habit.id}
-								habit={habit}
-								day={day}
-								isToday={isToday}
-							/>
+				<h2>
+					<Collapsible.Trigger className="group flex min-h-16 w-full items-center justify-between gap-3 px-5 text-left">
+						<span className="wrap-anywhere">{name}</span>
+						<ChevronRightIcon className="size-5 shrink-0 transition-transform duration-300 group-data-panel-open:rotate-90 motion-reduce:transition-none" />
+					</Collapsible.Trigger>
+				</h2>
+				<Collapsible.Panel className="h-(--collapsible-panel-height) overflow-hidden px-5 transition-[height] duration-300 ease-in-out data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none">
+					<ul className="divide-y divide-foreground/20 border-foreground/20 border-y">
+						{rows("keep")}
+						{wins.map((win) => (
+							<WinRow key={win.id} win={win} />
 						))}
-					{data.wins
-						.filter((w) => w.day === day && w.areaId === areaId)
-						.map((win) => (
-							<WinChip key={win.id} win={win} />
-						))}
-					<li>
-						<button
-							type="button"
+						{rows("stop")}
+						<WinLine key={day} areaId={areaId} day={day} name={name} />
+					</ul>
+					<div className="flex min-h-14 items-center justify-between gap-5">
+						<Button
+							variant="link"
+							className="border-x-0 text-foreground"
 							aria-label={`Add a habit to ${name}`}
 							onClick={() => show({ form: "habit", areaId })}
-							className="size-full min-h-18 rounded-[0.875rem] border-2 border-foreground/40 border-dashed font-medium hover:border-foreground"
 						>
-							Add habit
-						</button>
-					</li>
-				</ul>
-				<div className="mt-auto">
-					<WinForm
-						key={day}
-						areaId={areaId}
-						day={day}
-						label={area ? `Something you did for ${name}` : "Something you did"}
-					/>
-				</div>
-			</section>
+							Add a habit
+						</Button>
+						{(area || inside.length > 0) && (
+							<Button
+								variant="link"
+								className="border-x-0 text-foreground"
+								aria-label={`Details for ${name}`}
+								onClick={() => show({ form: "details", area })}
+							>
+								Details
+							</Button>
+						)}
+					</div>
+				</Collapsible.Panel>
+			</Collapsible.Root>
 		);
 	};
 
@@ -199,21 +164,21 @@ export function Tracker({
 			<div className="grid items-end gap-x-12 gap-y-6 pt-4 pb-7 md:grid-cols-[1fr_25rem] md:pt-8 md:pb-9">
 				<div aria-live="polite">
 					<h1>
-						{isNew ? "What are you working on?" : headline(steps[day], isToday)}
+						{isNew ? "What are you working on?" : headline(steps, isToday)}
 					</h1>
 					<p className="mt-3 text-lg text-muted-foreground leading-snug">
 						{isNew ? (
 							"Name one part of your life. It gets its own colour and its own streak."
 						) : (
 							<>
-								{longDay(day)}
+								{dates.longDay(day)}
 								{count > 0
-									? steps[day]?.back
-										? `. ${steps[day].forward} forward, ${steps[day].back} back.`
+									? steps?.back
+										? `. ${steps.forward} forward, ${steps.back} back.`
 										: ""
 									: isToday
 										? ". One thing is enough."
-										: ". If you did something and forgot to log it, add it here."}
+										: ". If you did something and forgot to log it, add it below."}
 							</>
 						)}
 						{!isToday && (
@@ -226,7 +191,9 @@ export function Tracker({
 						)}
 					</p>
 				</div>
-				{!isNew && <Week {...calendar} />}
+				{!isNew && (
+					<Week {...dayCalendar(data, joined, today)} day={day} dates={dates} />
+				)}
 			</div>
 
 			{isNew ? (
@@ -236,33 +203,64 @@ export function Tracker({
 					</div>
 					<div>
 						<h2>Or write down one thing you did today</h2>
-						<WinForm areaId={null} day={day} label="Something you did" />
+						<div className="mt-4">
+							<WinForm areas={[]} day={day} />
+						</div>
 					</div>
 				</div>
 			) : (
-				<div className="grid gap-3 md:grid-cols-2 md:gap-4">
-					{data.areas.map((area) => block(area.name, area))}
-					{block(data.areas.length ? "Everything else" : "What you did")}
-					<button
-						type="button"
-						onClick={() => show({ form: "area" })}
-						className={cn(
-							"min-h-20 rounded-xl border-2 border-input border-dashed font-bold text-xl hover:border-foreground",
-							data.areas.length % 2 === 1 && "md:col-span-2",
-						)}
-					>
-						Add an area
-					</button>
-				</div>
+				<>
+					<WinForm key={day} areas={data.areas} day={day} />
+					<div className="mt-8">
+						{data.areas.map((area) => block(area.name, area))}
+						{block(data.areas.length ? "Everything else" : "What you did")}
+					</div>
+					<div className="mt-7 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-3">
+						<p className="flex flex-wrap items-baseline gap-x-3">
+							{run > 1 && (
+								<b className="text-lg">{plural(run, "day")} without a zero</b>
+							)}
+							<Link href="/app/year">See your year</Link>
+						</p>
+						<Button
+							variant="link"
+							className="border-x-0"
+							onClick={() => show({ form: "area" })}
+						>
+							Add an area
+						</Button>
+					</div>
+				</>
 			)}
-
-			{!isNew && <YearRecord data={data} done={done} calendar={calendar} />}
 
 			<Sheet
 				open={open}
 				onOpenChange={setOpen}
 				title={panel ? panelTitle(panel) : ""}
 			>
+				{panel?.form === "details" && (
+					<>
+						<AreaDetails area={panel.area} data={data} today={today} />
+						{panel.area && (
+							<div className="mt-4 flex gap-2.5">
+								<Button
+									variant="outline"
+									onClick={() => show({ ...panel, form: "area" })}
+								>
+									Edit
+								</Button>
+								<Button
+									variant="outline"
+									onClick={() =>
+										panel.area && show({ form: "share", area: panel.area })
+									}
+								>
+									Share
+								</Button>
+							</div>
+						)}
+					</>
+				)}
 				{panel?.form === "habit" && (
 					<HabitForm
 						areaId={panel.areaId}

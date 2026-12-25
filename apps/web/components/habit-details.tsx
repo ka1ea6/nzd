@@ -11,6 +11,7 @@ import { Sheet } from "@/components/reveal";
 import { ShareForm } from "@/components/share";
 import { Button } from "@/components/ui/button";
 import { areaHex, tint } from "@/lib/colors";
+import { useDates } from "@/lib/dates";
 import {
 	capital,
 	describeDue,
@@ -23,12 +24,12 @@ import {
 	isCounted,
 	times,
 } from "@/lib/describe";
-import { plural, shortDay, signed } from "@/lib/format";
+import { type Dates, plural, signed } from "@/lib/format";
 import { useTRPC } from "@/lib/trpc/client";
 import { useLocalDay } from "@/lib/use-local-day";
 import { useTrack } from "@/lib/use-track";
 
-const span = (from: Day, until: Day | null) =>
+const span = ({ shortDay }: Dates, from: Day, until: Day | null) =>
 	until === from
 		? shortDay(from)
 		: `${shortDay(from)} to ${until ? shortDay(until) : "now"}`;
@@ -45,11 +46,12 @@ export function HabitDetails({
 }) {
 	useLocalDay(today);
 	const trpc = useTRPC();
+	const dates = useDates();
 	const { data } = useSuspenseQuery(trpc.tracked.queryOptions());
 	const { addHabit, resumeHabit, removePause } = useTrack();
 	const [panel, setPanel] = useState<"edit" | "pause" | "share">("edit");
 	const [open, setOpen] = useState(false);
-	const [year, setYear] = useState(Number(today.slice(0, 4)));
+	const [year, setYear] = useState(dates.year(today));
 	const close = () => setOpen(false);
 	const show = (next: typeof panel) => {
 		setPanel(next);
@@ -63,8 +65,8 @@ export function HabitDetails({
 	const area = data.areas.find((a) => a.id === habit.areaId);
 	const hex = areaHex(area);
 	const start = habitStart(habit, created);
-	const paused = describePause(habit, today);
-	const left = habit.archived ? null : describeDue(habit, today);
+	const paused = describePause(habit, today, dates);
+	const left = habit.archived ? null : describeDue(habit, today, dates);
 	const slips = Object.keys(entries).sort().reverse();
 
 	const monthAgo = addDays(today, -29);
@@ -158,18 +160,19 @@ export function HabitDetails({
 			<section className="mt-12" aria-label="History">
 				<div className="mb-6 flex items-baseline gap-6">
 					<h2 className="text-2xl">{year}</h2>
-					{start < `${year}-01-01` && (
+					{start < dates.yearStart(year) && (
 						<Button variant="link" onClick={() => setYear(year - 1)}>
 							See {year - 1}
 						</Button>
 					)}
-					{today > `${year}-12-31` && (
+					{today >= dates.yearStart(year + 1) && (
 						<Button variant="link" onClick={() => setYear(year + 1)}>
 							See {year + 1}
 						</Button>
 					)}
 				</div>
 				<Year
+					dates={dates}
 					year={year}
 					today={today}
 					start={start}
@@ -197,8 +200,8 @@ export function HabitDetails({
 										href={d === today ? "/app" : `/app/day/${d}`}
 										prefetch={false}
 									>
-										{shortDay(d)}
-										{!d.startsWith(today.slice(0, 4)) && ` ${d.slice(0, 4)}`}
+										{dates.shortDay(d)}
+										{dates.year(d) !== dates.year(today) && ` ${dates.year(d)}`}
 									</Link>
 								</dt>
 								<dd className="wrap-anywhere min-w-0">
@@ -227,10 +230,10 @@ export function HabitDetails({
 								key={p.id}
 								className="flex min-h-12 items-center justify-between gap-4 border-b"
 							>
-								{span(p.from, p.until)}
+								{span(dates, p.from, p.until)}
 								<Button
 									variant="link"
-									aria-label={`Remove the pause ${span(p.from, p.until)}`}
+									aria-label={`Remove the pause ${span(dates, p.from, p.until)}`}
 									disabled={removePause.isPending}
 									onClick={() => removePause.mutate({ id, pauseId: p.id })}
 								>

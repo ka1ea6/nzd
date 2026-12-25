@@ -2,15 +2,18 @@ import {
 	countIn,
 	type Day,
 	daysBetween,
+	doneByDay,
 	due,
 	type habitRecord,
 	habitStreak,
 	isPaused,
 	type Schedule,
+	stepsByDay,
 } from "@nzd/db/rules";
 import type { Mark } from "@/components/calendar";
-import { longDay, plural, shortDay, weekday } from "./format";
-import type { Challenge, Habit } from "./types";
+import { bands, dayColors } from "./colors";
+import { type Dates, plural, signed } from "./format";
+import type { Challenge, Habit, Tracked } from "./types";
 
 type Asked = Omit<Schedule, "since">;
 
@@ -30,21 +33,20 @@ export function describeSchedule({ kind, target, period }: Asked) {
 }
 
 /** "Paused until 2 January" */
-export function describePause({ pauses }: Habit, day: Day) {
+export function describePause({ pauses }: Habit, day: Day, dates: Dates) {
 	if (!isPaused(pauses, day)) return null;
 	const until = pauses
 		.filter((p) => isPaused([p], day))
 		.map((p) => p.until)
 		.sort()
 		.at(-1);
-	return until ? `Paused until ${shortDay(until)}` : "Paused";
+	return until ? `Paused until ${dates.shortDay(until)}` : "Paused";
 }
 
-/** "2 of 3 this week, 4 weeks in a row" */
+/** "2 of 3 this week" until it's hit, then "4 weeks in a row". */
 export function describeProgress(habit: Habit, day: Day, isToday: boolean) {
 	const { kind, target, period, entries } = habit;
 	const streak = habitStreak(habit, day);
-	const run = `${plural(streak, period)} in a row`;
 	const when =
 		period === "day"
 			? isToday
@@ -57,19 +59,19 @@ export function describeProgress(habit: Habit, day: Day, isToday: boolean) {
 		return streak > 0 ? `${plural(streak, "day")} clean` : "Day one";
 	}
 	const n = countIn(habit, day);
-	if (kind === "stop") {
-		if (n > target) return `${n} ${when}, over your limit of ${target}`;
-		return `${n} of ${target} allowed ${when}${streak > 0 ? `, within limit for ${plural(streak, period)}` : ""}`;
-	}
-	// One day in a row is just a tick.
-	if (period === "day" && target === 1) return streak > 1 ? run : null;
-	const progress =
-		n > target ? `${n} ${when}, goal ${target}` : `${n} of ${target} ${when}`;
-	return `${progress}${streak > 0 ? `, ${run}` : ""}`;
+	if (kind === "stop")
+		return n > target
+			? `${n} ${when}, over your limit of ${target}`
+			: `${n} of ${target} allowed ${when}`;
+	// One in a row is just a tick.
+	const isTick = period === "day" && target === 1;
+	if (streak > 1 && (isTick || n >= target))
+		return `${plural(streak, period)} in a row`;
+	return isTick ? null : `${n} of ${target} ${when}`;
 }
 
 /** What it takes to hit this week's, month's or year's target from here. */
-export function describeDue(habit: Habit, today: Day) {
+export function describeDue(habit: Habit, today: Day, dates: Dates) {
 	const left = due(habit, today);
 	if (!left) return null;
 	const { needed, by, spare } = left;
@@ -82,7 +84,7 @@ export function describeDue(habit: Habit, today: Day) {
 	// Months and years are long, so only speak up when they're running out.
 	if (habit.period !== "week" && !urgent) return null;
 	if (by === today) return { text: "Do it today to make it", urgent };
-	const end = habit.period === "week" ? weekday(by) : shortDay(by);
+	const end = habit.period === "week" ? dates.weekday(by) : dates.shortDay(by);
 	return {
 		text: `${needed} more by ${end}${spare === 0 ? ", no days to spare" : ""}`,
 		urgent,
@@ -152,12 +154,11 @@ export const habitMark =
 
 export const people = (n: number) => (n === 1 ? "1 person" : `${n} people`);
 
-type Dates = Pick<Challenge, "startsOn" | "endsOn">;
-const lasts = ({ startsOn, endsOn }: Dates) =>
-	daysBetween(startsOn, endsOn) + 1;
+type Span = Pick<Challenge, "startsOn" | "endsOn">;
+const lasts = ({ startsOn, endsOn }: Span) => daysBetween(startsOn, endsOn) + 1;
 
 /** "3 days a week for 30 days" */
-export const describeChallenge = (c: Asked & Dates) =>
+export const describeChallenge = (c: Asked & Span) =>
 	`${
 		c.period === "week"
 			? `${plural(c.target, "day")} a week`
@@ -165,9 +166,36 @@ export const describeChallenge = (c: Asked & Dates) =>
 	} for ${plural(lasts(c), "day")}`;
 
 /** "Day 4 of 30, ends 22 January" */
-export function describeWhen(c: Dates, today: Day) {
-	if (today < c.startsOn) return `Starts ${longDay(c.startsOn)}`;
-	if (today > c.endsOn) return `Ended ${shortDay(c.endsOn)}`;
+export function describeWhen(c: Span, today: Day, dates: Dates) {
+	if (today < c.startsOn) return `Starts ${dates.longDay(c.startsOn)}`;
+	if (today > c.endsOn) return `Ended ${dates.shortDay(c.endsOn)}`;
 	const day = daysBetween(c.startsOn, today) + 1;
-	return `Day ${day} of ${lasts(c)}, ${today === c.endsOn ? "the last one" : `ends ${shortDay(c.endsOn)}`}`;
+	return `Day ${day} of ${lasts(c)}, ${today === c.endsOn ? "the last one" : `ends ${dates.shortDay(c.endsOn)}`}`;
+}
+
+/** For the calendars: what was done each day, in your areas' colours, and the days that were zeros. */
+export function dayCalendar(data: Tracked, joined: Day, today: Day) {
+	const done = doneByDay(data);
+	const colors = dayColors(data);
+	const steps = stepsByDay(data);
+	return {
+		today,
+		// Days before you joined aren't zeros, unless you filled in something earlier.
+		start: [joined, ...Object.keys(done)].reduce((a, b) => (a < b ? a : b)),
+		mark: (d: Day): Mark => {
+			const n = done[d] ?? 0;
+			const { forward = 0, back = 0 } = steps[d] ?? {};
+			const score = forward - back;
+			if (n > 0)
+				return {
+					score,
+					fill: bands(colors[d] ?? []),
+					colors: colors[d],
+					label: `${n} done, counter at ${signed(score)}`,
+				};
+			return d === today
+				? { score, label: "nothing yet" }
+				: { score, missed: true, label: "zero day" };
+		},
+	};
 }

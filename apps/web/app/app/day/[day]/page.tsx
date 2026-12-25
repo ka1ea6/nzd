@@ -1,15 +1,14 @@
 import { FIRST_DAY, isDay } from "@nzd/db/rules";
 import { notFound, redirect } from "next/navigation";
 import { Tracker } from "@/components/tracker";
-import { longDay } from "@/lib/format";
-import { getDays } from "@/lib/me";
+import { getDates, getDays } from "@/lib/me";
 import { getQueryClient, HydrateClient, trpc } from "@/lib/trpc/server";
 
 type Props = { params: Promise<{ day: string }> };
 
 export async function generateMetadata({ params }: Props) {
 	const { day } = await params;
-	return { title: isDay(day) ? longDay(day) : "Not found" };
+	return { title: isDay(day) ? (await getDates()).longDay(day) : "Not found" };
 }
 
 export default async function DayPage({ params }: Props) {

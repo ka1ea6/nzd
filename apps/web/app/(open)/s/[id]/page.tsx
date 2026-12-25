@@ -10,9 +10,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Year } from "@/components/calendar";
 import { LocalDay } from "@/components/local-day";
-import { OneOffs } from "@/components/record";
+import { OneOffs } from "@/components/one-offs";
 import { LeaveShare } from "@/components/share";
-import { areaHex, dayFills, tint } from "@/lib/colors";
+import { areaHex, bands, dayColors, tint } from "@/lib/colors";
 import {
 	capital,
 	describeProgress,
@@ -23,8 +23,8 @@ import {
 	habitStart,
 	isCounted,
 } from "@/lib/describe";
-import { plural } from "@/lib/format";
-import { findMe, getTimeZone } from "@/lib/me";
+import { pickYear, plural } from "@/lib/format";
+import { findMe, getDates, getTimeZone } from "@/lib/me";
 import { getQueryClient, orNotFound, trpc } from "@/lib/trpc/server";
 import type { Habit } from "@/lib/types";
 
@@ -45,24 +45,26 @@ export default async function SharedPage({
 	const share = await getQueryClient()
 		.fetchQuery(trpc.shares.view.queryOptions({ id }))
 		.catch(orNotFound);
-	const [me, tz] = await Promise.all([findMe(), getTimeZone()]);
+	const [me, tz, dates] = await Promise.all([
+		findMe(),
+		getTimeZone(),
+		getDates(),
+	]);
 	const today = dayIn(tz);
 	const { data } = share;
 	const hex = areaHex(share.color ? { color: share.color } : undefined);
-	const thisYear = Number(today.slice(0, 4));
-	const asked = Number((await searchParams).year);
-	const year = asked >= 2000 && asked < thisYear ? Math.trunc(asked) : thisYear;
+	const year = pickYear((await searchParams).year, today, dates);
 
 	const habit = share.isArea ? undefined : data.habits[0];
 	const area = data.areas[0];
 	const created = habit ? dayIn(tz, habit.createdAt) : today;
 	const done = doneByDay(data);
-	const fills = dayFills(data);
+	const colors = dayColors(data);
 	const start = habit
 		? habitStart(habit, created)
 		: (Object.keys(done).sort()[0] ?? today);
 	const streak = area ? areaStreak(data, area.id, today) : 0;
-	const wins = data.wins.filter((w) => w.day.startsWith(`${year}-`));
+	const wins = data.wins.filter((w) => dates.year(w.day) === year);
 
 	return (
 		<>
@@ -108,14 +110,15 @@ export default async function SharedPage({
 			<section className="mt-12" aria-label="History">
 				<div className="mb-6 flex items-baseline gap-6">
 					<h2 className="text-2xl">{year}</h2>
-					{start < `${year}-01-01` && (
+					{start < dates.yearStart(year) && (
 						<Link href={`?year=${year - 1}`}>See {year - 1}</Link>
 					)}
-					{year < thisYear && (
+					{year < dates.year(today) && (
 						<Link href={`?year=${year + 1}`}>See {year + 1}</Link>
 					)}
 				</div>
 				<Year
+					dates={dates}
 					readOnly
 					year={year}
 					today={today}
@@ -125,7 +128,7 @@ export default async function SharedPage({
 							? habitMark(habit, hex, today)
 							: (d) =>
 									done[d]
-										? { fill: fills[d], label: `${done[d]} done` }
+										? { fill: bands(colors[d] ?? []), label: `${done[d]} done` }
 										: { label: "nothing" }
 					}
 					total={habit && ((from, to) => countBetween(habit.entries, from, to))}
@@ -144,6 +147,7 @@ export default async function SharedPage({
 
 			<OneOffs
 				title={`Written down in ${year}`}
+				dates={dates}
 				wins={wins}
 				areas={data.areas}
 			/>

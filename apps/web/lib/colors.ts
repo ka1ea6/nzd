@@ -26,6 +26,18 @@ export const areaHex = (area?: Pick<Area, "color">) =>
 /** Sets a block's colour: `.tile` and everything in it read `--c`. */
 export const tint = (hex: string) => ({ "--c": hex }) as React.CSSProperties;
 
+/** Equal slices of a circle, with a little white between them. */
+export const ring = (hexes: string[]) => {
+	const slice = 360 / hexes.length;
+	const gap = hexes.length > 1 ? 7 : 0;
+	return `conic-gradient(${hexes
+		.map(
+			(hex, i) =>
+				`${hex} ${i * slice}deg ${(i + 1) * slice - gap}deg, #fff 0 ${(i + 1) * slice}deg`,
+		)
+		.join(", ")})`;
+};
+
 /** Equal bands, one for each colour. */
 export const bands = (hexes: string[]) =>
 	`linear-gradient(${hexes
@@ -35,15 +47,13 @@ export const bands = (hexes: string[]) =>
 		)
 		.join(", ")})`;
 
-/** Each day that counted, painted with the colours of the areas that moved. */
-export function dayFills(data: Tracked): Record<Day, string> {
+/** The colours of the areas that moved, for each day that counted. */
+export function dayColors(data: Tracked) {
 	const hexes: Record<Day, string[]> = {};
 	for (const area of [...data.areas, undefined])
 		for (const day of Object.keys(doneByDay(data, area?.id ?? null))) {
 			hexes[day] ??= [];
 			hexes[day].push(areaHex(area));
 		}
-	return Object.fromEntries(
-		Object.entries(hexes).map(([day, all]) => [day, bands(all)]),
-	);
+	return hexes;
 }

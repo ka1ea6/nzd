@@ -16,13 +16,14 @@ import { People } from "@/components/people";
 import { Sheet } from "@/components/reveal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { longDay } from "@/lib/format";
+import { useDates } from "@/lib/dates";
 import { useTRPC } from "@/lib/trpc/client";
 import { showError } from "@/lib/use-track";
 
 const LENGTHS = ["7", "14", "30", "90", "Other"] as const;
 
 function ChallengeForm({ today }: { today: Day }) {
+	const dates = useDates();
 	const trpc = useTRPC();
 	const router = useRouter();
 	const [name, setName] = useState("");
@@ -149,8 +150,10 @@ function ChallengeForm({ today }: { today: Day }) {
 				/>
 				{endsOn && (
 					<p role="status" className="text-muted-foreground text-sm">
-						The last day is {longDay(endsOn)}
-						{!endsOn.startsWith(today.slice(0, 4)) && ` ${endsOn.slice(0, 4)}`}.
+						The last day is {dates.longDay(endsOn)}
+						{dates.year(endsOn) !== dates.year(today) &&
+							` ${dates.year(endsOn)}`}
+						.
 					</p>
 				)}
 			</div>

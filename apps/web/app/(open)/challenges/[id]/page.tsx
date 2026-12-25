@@ -16,8 +16,8 @@ import {
 	isCounted,
 	people,
 } from "@/lib/describe";
-import { plural, shortDay } from "@/lib/format";
-import { findMe, getTimeZone } from "@/lib/me";
+import { plural } from "@/lib/format";
+import { findMe, getDates, getTimeZone } from "@/lib/me";
 import { getQueryClient, orNotFound, trpc } from "@/lib/trpc/server";
 import type { Challenge } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -33,7 +33,11 @@ export default async function ChallengePage({
 	params: Promise<{ id: string }>;
 }) {
 	const { id } = await params;
-	const [me, tz] = await Promise.all([findMe(), getTimeZone()]);
+	const [me, tz, dates] = await Promise.all([
+		findMe(),
+		getTimeZone(),
+		getDates(),
+	]);
 	const today = dayIn(tz);
 	const challenge = await getQueryClient()
 		.fetchQuery(trpc.challenges.get.queryOptions({ id, today }))
@@ -49,7 +53,8 @@ export default async function ChallengePage({
 			<section className="tile mt-5 sm:p-8!" style={tint(paint(color))}>
 				<h1 className="wrap-anywhere">{name}</h1>
 				<p className="mt-2 text-lg">
-					{describeChallenge(challenge)}. {describeWhen(challenge, today)}.
+					{describeChallenge(challenge)}.{" "}
+					{describeWhen(challenge, today, dates)}.
 				</p>
 				{about && <p className="wrap-anywhere mt-4 text-lg">{about}</p>}
 				<p className="mt-4">
@@ -120,7 +125,7 @@ async function fitting({ kind, target, period }: Challenge) {
 }
 
 /** Everyone who signed up, the most days first. Equal scores share a place. */
-function Leaderboard({
+async function Leaderboard({
 	challenge,
 	today,
 }: {
@@ -128,6 +133,7 @@ function Leaderboard({
 	today: Day;
 }) {
 	const { members, total, startsOn, endsOn, color } = challenge;
+	const { shortDay } = await getDates();
 	const length = daysBetween(startsOn, endsOn) + 1;
 	const gone = Math.min(length, Math.max(0, daysBetween(startsOn, today) + 1));
 	const top = members[0]?.days.length ?? 0;
@@ -186,8 +192,8 @@ function Leaderboard({
 			</ol>
 			{today <= endsOn && members.length > 0 && gone > 0 && (
 				<p className="mt-5 text-muted-foreground text-sm">
-					Each bar runs from {describeEnds(startsOn, endsOn)}. It counts what
-					people log themselves
+					Each bar runs from {shortDay(startsOn)} to {shortDay(endsOn)}. It
+					counts what people log themselves
 					{challenge.kind === "stop" &&
 						", and a clean day counts once it’s over"}
 					.
@@ -196,9 +202,6 @@ function Leaderboard({
 		</section>
 	);
 }
-
-const describeEnds = (from: Day, to: Day) =>
-	`${shortDay(from)} to ${shortDay(to)}`;
 
 /** The whole challenge as one bar with a stripe for each day that counted. */
 function Strip({

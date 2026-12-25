@@ -5,7 +5,7 @@ import { NewChallenge } from "@/components/challenges";
 import { LocalDay } from "@/components/local-day";
 import { paint } from "@/lib/colors";
 import { describeChallenge, describeWhen, people } from "@/lib/describe";
-import { getDays } from "@/lib/me";
+import { getDates, getDays } from "@/lib/me";
 import { getQueryClient, trpc } from "@/lib/trpc/server";
 import type { Challenges } from "@/lib/types";
 
@@ -64,13 +64,14 @@ export default async function ChallengesPage() {
 	);
 }
 
-function Card({
+async function Card({
 	challenge: c,
 	today,
 }: {
 	challenge: Challenges[number];
 	today: Day;
 }) {
+	const dates = await getDates();
 	return (
 		<li>
 			<Link
@@ -81,7 +82,7 @@ function Card({
 				<h3 className="wrap-anywhere text-2xl">{c.name}</h3>
 				<p className="mt-2">{describeChallenge(c)}</p>
 				<p className="mt-6 text-sm">
-					<span className="font-semibold">{describeWhen(c, today)}</span>
+					<span className="font-semibold">{describeWhen(c, today, dates)}</span>
 					<br />
 					{people(c.people)} in, started by {c.isMine ? "you" : c.creator}
 				</p>

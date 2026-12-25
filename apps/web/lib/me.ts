@@ -5,6 +5,7 @@ import { TRPCClientError } from "@trpc/client";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
+import { CALENDARS, type Calendar, type Dates, isCalendar } from "./format";
 import { getQueryClient, trpc } from "./trpc/server";
 
 /** The signed-in user, once per request, or null. */
@@ -39,6 +40,16 @@ export async function getTimeZone() {
 		return "UTC"; // a mangled cookie
 	}
 }
+
+/** The calendar picked in settings. */
+export async function getCalendar(): Promise<Calendar> {
+	const picked = (await cookies()).get("calendar")?.value;
+	return isCalendar(picked) ? picked : "gregorian";
+}
+
+/** For pages. Components in the browser have `useDates`. */
+export const getDates = async (): Promise<Dates> =>
+	CALENDARS[await getCalendar()];
 
 /** Today, and the day they joined, where the person is. */
 export async function getDays(): Promise<{ today: Day; joined: Day }> {

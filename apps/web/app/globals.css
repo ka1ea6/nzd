@@ -139,21 +139,37 @@
 		outline-offset: -4px;
 		border-radius: 0.875rem;
 	}
-	.chip[data-wide] {
-		grid-column: 1 / -1;
-		flex-wrap: wrap;
-		align-items: center;
+
+	/* An area, as a folder in its colour (`--c`) with a tab on top. */
+	.folder {
+		position: relative;
+		--soft: #353a55;
+		border-radius: 0 1.125rem 1.125rem;
+		background: var(--c);
+		/* An edge, for when two in a row have the same colour. */
+		filter: drop-shadow(0 -1px 2px rgb(23 26 43 / 0.2));
 	}
-	.chip[data-due] {
-		box-shadow: inset 0 0 0 2px var(--foreground);
+	/* They're stacked: the foot of each one is behind the next one's tab and corners. */
+	.folder:not(:last-child) {
+		padding-bottom: 2rem;
 	}
-	/* How much of today's count is done. */
-	.chip > .bar {
+	.folder + .folder {
+		margin-top: -1.2rem;
+	}
+	.folder::before {
 		position: absolute;
-		inset: auto auto 0 0;
-		height: 0.3rem;
-		background: var(--foreground);
-		transition: width 0.2s ease-out;
+		bottom: calc(100% - 1px);
+		left: 0;
+		width: 8rem;
+		height: 0.8rem;
+		border-top-left-radius: 0.8rem;
+		background: var(--c);
+		clip-path: polygon(0 0, calc(100% - 1.1rem) 0, 100% 100%, 0 100%);
+		content: "";
+	}
+	.folder > h2 > :focus-visible {
+		border-radius: 1rem;
+		outline-offset: -5px;
 	}
 
 	/* A day on a calendar: painted if it counted, an outline if it was missed. */
@@ -197,18 +213,40 @@
 		outline: 3px solid var(--foreground);
 		outline-offset: 3px;
 	}
-	.week .day {
-		aspect-ratio: auto;
-		height: 2.75rem;
-		border-radius: 0.75rem;
+	/* A day of the week: its number, in a ring that's painted if it counted and grey if it didn't. */
+	.day-ring {
+		display: grid;
+		width: 100%;
+		max-width: 2.9rem;
+		aspect-ratio: 1;
+		margin-inline: auto;
+		padding: 0.3rem;
+		border-radius: 50%;
+		color: var(--soft);
+		text-decoration: none;
+	}
+	a.day-ring {
+		color: var(--foreground);
+	}
+	.day-ring > span {
+		display: grid;
+		place-items: center;
+		border-radius: 50%;
+		background: var(--background);
 		font-size: 1rem;
 		font-weight: 600;
+	}
+	.day-ring[aria-current] > span {
+		background: var(--foreground);
+		color: #ffffff;
+	}
+	a.day-ring:not([aria-current]):hover > span {
+		background: var(--field);
 	}
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.chip,
-	.chip > .bar {
+	.chip {
 		transition: none;
 	}
 }
