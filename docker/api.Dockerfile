@@ -6,7 +6,9 @@ COPY package.json bun.lock ./
 COPY apps/api/package.json ./apps/api/
 COPY apps/web/package.json ./apps/web/
 COPY packages/db/package.json ./packages/db/
-RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile --production --filter @nzd/api
+# A damaged download can make Bun hang instead of failing, so stop it after 5 minutes and try again.
+RUN --mount=type=cache,target=/root/.bun/install/cache \
+	for try in 1 2 3; do timeout -k 5 300 bun install --frozen-lockfile --production --filter @nzd/api && exit 0; done; exit 1
 
 FROM node:24.22.1-bookworm-slim
 WORKDIR /app
