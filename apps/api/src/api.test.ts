@@ -1,6 +1,6 @@
 // Runs against the database in apps/api/.env (`bun db:up && bun db:migrate`) with throwaway accounts.
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, before, mock, test } from "node:test";
 import { schema as s } from "@nzd/db";
 import { addDays, dayIn, MAX_PICTURE, planDay } from "@nzd/db/rules";
 import { eq, inArray, sql } from "drizzle-orm";
@@ -654,4 +654,75 @@ test("the reminder goes out once, and only on a zero day", async () => {
 	await assert.rejects(eve.reminders.moveTo({ timeZone: "Mars/Base" }), bad);
 	const local = { ...device("x"), endpoint: "https://localhost:4200/" };
 	await assert.rejects(eve.reminders.turnOn({ ...at, device: local }), bad);
+});
+
+test("an email is added once it's confirmed, and gets you back in", async () => {
+	const mail: string[] = [];
+	const log = mock.method(console, "log", (text: string) => mail.push(text));
+	const call = async (path: string, body: object, cookie = "") => {
+		const origin = process.env.WEB_ORIGINS?.split(",")[0] ?? "";
+		const res = await auth.handler(
+			new Request(`${process.env.BETTER_AUTH_URL}/api/auth${path}`, {
+				method: "POST",
+				headers: { "content-type": "application/json", origin, cookie },
+				body: JSON.stringify(body),
+			}),
+		);
+		return res.status;
+	};
+	const emailOf = async (username: string) => {
+		const [found] = await db
+			.select({ email: s.user.email })
+			.from(s.user)
+			.where(eq(s.user.username, username));
+		return found?.email;
+	};
+	const old = `${names.kal}@users.nzd.invalid`;
+	const newEmail = `kal_${run}@example.com`;
+	const [mine, eves] = cookies;
+	const reset = (email: string) => call("/request-password-reset", { email });
+
+	// Nothing goes to a placeholder.
+	assert.equal(await reset(old), 200);
+	assert.equal(await call("/send-verification-email", { email: old }), 404);
+	// Changing it takes the password too.
+	const change = (fields: object, cookie = mine) =>
+		call("/change-email", { newEmail, password, ...fields }, cookie);
+	assert.equal(await change({}, ""), 401);
+	assert.equal(await change({ password: "wrong-password" }), 400);
+	assert.equal(await change({ password: undefined }), 400);
+	assert.equal(
+		await change({ newEmail: `${names.eve}@users.nzd.invalid` }),
+		400,
+	);
+	assert.equal(mail.length, 0);
+
+	assert.equal(await change({}), 200);
+	const link = mail.pop()?.match(/http\S+/)?.[0] ?? "";
+	assert.equal(await emailOf(names.kal), old); // not until it's opened
+	assert.equal(await reset(newEmail), 200);
+	assert.equal(mail.length, 0);
+	const opened = await auth.handler(new Request(link));
+	assert.equal(opened.status, 302);
+	assert.match(opened.headers.get("location") ?? "", /\/email-confirmed$/);
+	assert.equal(await emailOf(names.kal), newEmail);
+
+	// One that's taken looks the same, but nothing is sent.
+	assert.equal(await change({}, eves), 200);
+	assert.equal(mail.length, 0);
+
+	assert.equal(await reset(newEmail.toUpperCase()), 200);
+	const sent = mail.pop() ?? "";
+	assert.ok(sent.includes(names.kal)); // in case they forgot that too
+	const token = sent.match(/token=(\S+)/)?.[1];
+	const newPassword = "battery-staple";
+	const use = () => call("/reset-password", { token, newPassword });
+	assert.equal(await use(), 200);
+	assert.equal(await use(), 400); // only once
+	const signIn = (pass: string) =>
+		call("/sign-in/username", { username: names.kal, password: pass });
+	assert.equal(await signIn(password), 401);
+	assert.equal(await signIn(newPassword), 200);
+	assert.equal(await change({ password: newPassword }), 401); // logged out everywhere
+	log.mock.restore();
 });

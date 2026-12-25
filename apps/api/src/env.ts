@@ -34,10 +34,17 @@ const parsed = z
 		R2_ACCESS_KEY_ID: optional,
 		R2_SECRET_ACCESS_KEY: optional,
 		R2_BUCKET: optional,
+		// Sends the links for adding an email and resetting a password. Without the pair, a live site offers neither.
+		RESEND_API_KEY: optional,
+		MAIL_FROM: optional,
 	})
 	.refine(
 		(e) => !e.VAPID_PUBLIC_KEY === !e.VAPID_PRIVATE_KEY,
 		"Set VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY together, or neither",
+	)
+	.refine(
+		(e) => !e.RESEND_API_KEY === !e.MAIL_FROM,
+		"Set RESEND_API_KEY and MAIL_FROM together, or neither",
 	)
 	.refine(
 		(e) =>

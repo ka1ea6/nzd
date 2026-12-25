@@ -26,6 +26,7 @@ jobs:
       WEB_DOMAIN: ${{ vars.WEB_DOMAIN }}
       R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
       R2_BUCKET: ${{ vars.R2_BUCKET }}
+      MAIL_FROM: ${{ vars.MAIL_FROM }}
       SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
       SSH_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
       SSHPASS: ${{ secrets.VPS_PASSWORD }}
@@ -35,6 +36,7 @@ jobs:
       VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
     steps:
       - uses: actions/checkout@v4
       - name: Configure SSH
@@ -46,6 +48,10 @@ jobs:
           case "${R2_ACCOUNT_ID:+1}${R2_BUCKET:+1}${R2_ACCESS_KEY_ID:+1}${R2_SECRET_ACCESS_KEY:+1}" in
             "" | 1111) ;;
             *) echo "::error::Set all four R2_ values in the production environment, or none"; exit 1 ;;
+          esac
+          case "${RESEND_API_KEY:+1}${MAIL_FROM:+1}" in
+            "" | 11) ;;
+            *) echo "::error::Set RESEND_API_KEY and MAIL_FROM in the production environment, or neither"; exit 1 ;;
           esac
           [[ "$VPS_HOST" =~ ^[A-Za-z0-9.-]+$ ]]
           [[ "$VPS_USER" =~ ^[A-Za-z_][A-Za-z0-9_-]*$ ]]
@@ -85,7 +91,7 @@ jobs:
           POSTGRES_PASSWORD_URL=$(jq -rn --arg v "$POSTGRES_PASSWORD" '$v | @uri')
           {
             printf 'COMPOSE_PROJECT_NAME=nzd-production\n'
-            for name in WEB_DOMAIN POSTGRES_PASSWORD POSTGRES_PASSWORD_URL BETTER_AUTH_SECRET VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY R2_ACCOUNT_ID R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY; do
+            for name in WEB_DOMAIN POSTGRES_PASSWORD POSTGRES_PASSWORD_URL BETTER_AUTH_SECRET VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY R2_ACCOUNT_ID R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY RESEND_API_KEY MAIL_FROM; do
               printf '%s=%s\n' "$name" "$(quote "${!name}")"
             done
           } > /tmp/nzd.env

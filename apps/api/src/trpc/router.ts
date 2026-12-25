@@ -1,3 +1,5 @@
+import { realEmail } from "../auth.ts";
+import { canMail } from "../mail.ts";
 import { protectedProcedure, publicProcedure, router } from "./init.ts";
 import { areasRouter } from "./routers/areas.ts";
 import { challengesRouter } from "./routers/challenges.ts";
@@ -10,7 +12,12 @@ import { tracked } from "./tracked.ts";
 
 export const appRouter = router({
 	health: publicProcedure.query(() => ({ ok: true })),
-	me: protectedProcedure.query(({ ctx }) => ctx.session.user),
+	me: protectedProcedure.query(({ ctx: { session } }) => ({
+		...session.user,
+		email: realEmail(session.user.email),
+		/** Whether this site can send mail, and so take an email at all. */
+		canMail,
+	})),
 	/** Everything the signed-in person tracks. */
 	tracked: protectedProcedure.query(({ ctx }) =>
 		tracked(ctx.db, ctx.session.user.id),

@@ -7,6 +7,24 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
 
+/** What to say when a call to log in, sign up or reset fails. */
+export function describeError(error: {
+	status: number;
+	code?: string;
+	message?: string;
+}) {
+	if (error.status === 429)
+		return "Too many tries. Wait a while and try again.";
+	if (error.code === "INVALID_TOKEN")
+		return "That link is too old, or already used. Get a new one below.";
+	if (error.code === "RESET_PASSWORD_DISABLED")
+		return "This site can’t send emails yet, so there’s no way to reset it.";
+	return error.message ?? "Can’t reach the server. Try again.";
+}
+
+/** A quiet link under a form. */
+export const quietLink = "font-semibold text-foreground";
+
 export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
 	const router = useRouter();
 	const [error, setError] = useState<string>();
@@ -29,11 +47,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
 				})
 			: await authClient.signIn.username({ username, password });
 		if (result.error) {
-			setError(
-				result.error.status === 429
-					? "Too many tries. Wait a few seconds and try again."
-					: (result.error.message ?? "Can’t reach the server. Try again."),
-			);
+			setError(describeError(result.error));
 			setPending(false);
 			return;
 		}
@@ -86,8 +100,8 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
 				/>
 				{isNew && (
 					<p id="password-hint" className="text-muted-foreground text-sm">
-						At least 8 characters. There’s no email on file to reset it with, so
-						save it somewhere.
+						At least 8 characters. Add an email in Settings later, in case you
+						forget it.
 					</p>
 				)}
 			</div>
@@ -95,8 +109,16 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
 				{title}
 			</Button>
 			<p className="text-muted-foreground text-sm">
+				{!isNew && (
+					<>
+						<Link href="/forgot-password" className={quietLink}>
+							Forgot your password?
+						</Link>
+						<br />
+					</>
+				)}
 				{isNew ? "Already tracking? " : "New here? "}
-				<Link href={isNew ? "/sign-in" : "/sign-up"}>
+				<Link href={isNew ? "/sign-in" : "/sign-up"} className={quietLink}>
 					{isNew ? "Log in" : "Sign up"}
 				</Link>
 			</p>

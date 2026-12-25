@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { CalendarSetting } from "@/components/calendar-setting";
+import { EmailSetting } from "@/components/email-setting";
 import { ReminderSettings } from "@/components/reminder-settings";
 import { SignOut } from "@/components/sign-out";
 import { TestNotification } from "@/components/test-notification";
@@ -30,6 +31,12 @@ export default async function SettingsPage() {
 				<h2 className="mb-5 text-3xl!">Calendar</h2>
 				<CalendarSetting today={today} />
 			</div>
+			{(me.canMail || me.email) && (
+				<div className="tile mt-4 p-6! sm:p-8!" style={tint(HEX.blue)}>
+					<h2 className="text-3xl!">Email</h2>
+					<EmailSetting email={me.email} canMail={me.canMail} />
+				</div>
+			)}
 			<div className="mt-9 flex items-center justify-between gap-4">
 				<p className="wrap-anywhere">
 					Logged in as <b>{me.name}</b>

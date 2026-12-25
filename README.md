@@ -84,7 +84,11 @@ It needs a VAPID key pair in `apps/api/.env`: run `bun run --cwd apps/api push:k
 
 ## Accounts
 
-A username and a password. Better Auth needs an email, so `apps/api/src/auth.ts` gives each account a placeholder nobody reads. That means there's no password reset.
+A username and a password. Better Auth needs an email, so `apps/api/src/auth.ts` gives each account a placeholder nobody reads.
+
+- **Adding an email** (Settings) asks for the password, and saves it only once the link sent to it is opened. It's used for nothing but getting back in, and nobody else sees it.
+- **Forgot your password?** sends a link that works once, for an hour, and names the account. Using it logs the account out everywhere. The page says the same thing whether or not the email has an account. Someone without an email can't reset their password.
+- **Mail** (`apps/api/src/mail.ts`) goes through Resend with `RESEND_API_KEY` and `MAIL_FROM`. Without them, development prints it in the API's terminal, and a live site doesn't offer to add an email.
 
 ## Deploying
 
@@ -99,6 +103,7 @@ Once, before the first push:
    - Secrets for the VPS: `VPS_SSH_PRIVATE_KEY`, `VPS_KNOWN_HOSTS`, `VPS_PASSWORD`.
    - Secrets for the app, new ones rather than those in `apps/api/.env`: `POSTGRES_PASSWORD` and `BETTER_AUTH_SECRET` (`openssl rand -base64 32` for each), `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` (`bun run --cwd apps/api push:keys`).
    - Optional, for pictures: a private R2 bucket and an API token with Object Read & Write on that bucket only. Variables `R2_ACCOUNT_ID` and `R2_BUCKET`, secrets `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.
+   - Optional, for emails: a domain verified at Resend and an API key with sending access only. Variable `MAIL_FROM`, such as `No Zero Days <hello@nzd.ka1ea6.space>`, and secret `RESEND_API_KEY`.
 
 Keep the first four app secrets. Postgres only reads its password the first time it starts, a new auth secret logs everyone out, and new push keys end everyone's reminders.
 
