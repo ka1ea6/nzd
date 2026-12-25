@@ -1,6 +1,7 @@
 import { type Day, dayIn, daysBetween } from "@nzd/db/rules";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Back } from "@/components/back";
 import {
 	JoinForm,
 	LeaveChallenge,
@@ -49,7 +50,7 @@ export default async function ChallengePage({
 	return (
 		<>
 			<LocalDay today={today} signedIn={!!me} />
-			{me && <Link href="/app/challenges">All challenges</Link>}
+			{me && <Back href="/app/challenges">All challenges</Back>}
 			<section className="tile mt-5 sm:p-8!" style={tint(paint(color))}>
 				<h1 className="wrap-anywhere">{name}</h1>
 				<p className="mt-2 text-lg">

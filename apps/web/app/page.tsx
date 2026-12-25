@@ -2,7 +2,7 @@ import { COLORS } from "@nzd/db/rules";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Header } from "@/components/header";
+import { GuestHeader } from "@/components/header";
 import { Install } from "@/components/install";
 import { buttonVariants } from "@/components/ui/button";
 import { bands, HEX, tint } from "@/lib/colors";
@@ -99,10 +99,7 @@ export default async function Home() {
 		redirect("/app");
 	return (
 		<>
-			<Header>
-				<Link href="/sign-in">Log in</Link>
-				<Link href="/sign-up">Sign up</Link>
-			</Header>
+			<GuestHeader />
 			<main className="mx-auto max-w-5xl">
 				<section className="grid items-center gap-x-14 gap-y-10 pt-8 pb-16 md:grid-cols-[1.05fr_1fr] md:pt-14 md:pb-24">
 					<div>

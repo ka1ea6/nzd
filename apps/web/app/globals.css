@@ -65,12 +65,10 @@
 		max-width: 60ch;
 		text-wrap: pretty;
 	}
-	a {
+	/* Only a link in the middle of a sentence needs a line to be found. */
+	p a:not([class]) {
 		text-decoration: underline 1px;
 		text-underline-offset: 0.2em;
-	}
-	a:hover {
-		text-decoration-thickness: 2px;
 	}
 	button:not(:disabled),
 	select,

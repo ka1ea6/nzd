@@ -4,6 +4,7 @@ import { addDays, countBetween, type Day, habitRecord } from "@nzd/db/rules";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
+import { Back } from "@/components/back";
 import { Year } from "@/components/calendar";
 import { HabitForm } from "@/components/habit-form";
 import { PauseForm } from "@/components/pause-form";
@@ -79,9 +80,7 @@ export function HabitDetails({
 
 	return (
 		<>
-			<Link href="/app" className="mt-4 inline-block sm:mt-6">
-				Back to today
-			</Link>
+			<Back />
 			<section
 				aria-label="Streak"
 				className="tile mt-5 sm:p-8!"
@@ -158,15 +157,23 @@ export function HabitDetails({
 			</section>
 
 			<section className="mt-12" aria-label="History">
-				<div className="mb-6 flex items-baseline gap-6">
+				<div className="mb-6 flex items-center gap-4">
 					<h2 className="text-2xl">{year}</h2>
 					{start < dates.yearStart(year) && (
-						<Button variant="link" onClick={() => setYear(year - 1)}>
+						<Button
+							variant="outline"
+							size="sm"
+							onClick={() => setYear(year - 1)}
+						>
 							See {year - 1}
 						</Button>
 					)}
 					{today >= dates.yearStart(year + 1) && (
-						<Button variant="link" onClick={() => setYear(year + 1)}>
+						<Button
+							variant="outline"
+							size="sm"
+							onClick={() => setYear(year + 1)}
+						>
 							See {year + 1}
 						</Button>
 					)}
@@ -199,6 +206,7 @@ export function HabitDetails({
 									<Link
 										href={d === today ? "/app" : `/app/day/${d}`}
 										prefetch={false}
+										className="font-semibold"
 									>
 										{dates.shortDay(d)}
 										{dates.year(d) !== dates.year(today) && ` ${dates.year(d)}`}

@@ -12,6 +12,7 @@ import { Year } from "@/components/calendar";
 import { LocalDay } from "@/components/local-day";
 import { OneOffs } from "@/components/one-offs";
 import { LeaveShare } from "@/components/share";
+import { buttonVariants } from "@/components/ui/button";
 import { areaHex, bands, dayColors, tint } from "@/lib/colors";
 import {
 	capital,
@@ -108,13 +109,23 @@ export default async function SharedPage({
 			</section>
 
 			<section className="mt-12" aria-label="History">
-				<div className="mb-6 flex items-baseline gap-6">
+				<div className="mb-6 flex items-center gap-4">
 					<h2 className="text-2xl">{year}</h2>
 					{start < dates.yearStart(year) && (
-						<Link href={`?year=${year - 1}`}>See {year - 1}</Link>
+						<Link
+							href={`?year=${year - 1}`}
+							className={buttonVariants({ variant: "outline", size: "sm" })}
+						>
+							See {year - 1}
+						</Link>
 					)}
 					{year < dates.year(today) && (
-						<Link href={`?year=${year + 1}`}>See {year + 1}</Link>
+						<Link
+							href={`?year=${year + 1}`}
+							className={buttonVariants({ variant: "outline", size: "sm" })}
+						>
+							See {year + 1}
+						</Link>
 					)}
 				</div>
 				<Year

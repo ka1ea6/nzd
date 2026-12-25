@@ -15,12 +15,13 @@ import Link from "next/link";
 import { useState } from "react";
 import { AreaDetails } from "@/components/area-details";
 import { AreaForm } from "@/components/area-form";
+import { Back } from "@/components/back";
 import { Week } from "@/components/calendar";
 import { HabitForm } from "@/components/habit-form";
 import { HabitRow } from "@/components/habit-row";
 import { Sheet } from "@/components/reveal";
 import { ShareForm } from "@/components/share";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { WinForm, WinLine, WinRow } from "@/components/wins";
 import { areaHex, tint } from "@/lib/colors";
 import { useDates } from "@/lib/dates";
@@ -136,8 +137,8 @@ export function Tracker({
 					</ul>
 					<div className="flex min-h-14 items-center justify-between gap-5">
 						<Button
-							variant="link"
-							className="border-x-0 text-foreground"
+							variant="outline"
+							size="sm"
 							aria-label={`Add a habit to ${name}`}
 							onClick={() => show({ form: "habit", areaId })}
 						>
@@ -145,8 +146,8 @@ export function Tracker({
 						</Button>
 						{(area || inside.length > 0) && (
 							<Button
-								variant="link"
-								className="border-x-0 text-foreground"
+								variant="outline"
+								size="sm"
 								aria-label={`Details for ${name}`}
 								onClick={() => show({ form: "details", area })}
 							>
@@ -163,6 +164,11 @@ export function Tracker({
 		<>
 			<div className="grid items-end gap-x-12 gap-y-6 pt-4 pb-7 md:grid-cols-[1fr_25rem] md:pt-8 md:pb-9">
 				<div aria-live="polite">
+					{!isToday && (
+						<div className="mb-5">
+							<Back />
+						</div>
+					)}
 					<h1>
 						{isNew ? "What are you working on?" : headline(steps, isToday)}
 					</h1>
@@ -179,14 +185,6 @@ export function Tracker({
 									: isToday
 										? ". One thing is enough."
 										: ". If you did something and forgot to log it, add it below."}
-							</>
-						)}
-						{!isToday && (
-							<>
-								{" "}
-								<Link href="/app" className="whitespace-nowrap text-foreground">
-									Back to today
-								</Link>
 							</>
 						)}
 					</p>
@@ -215,16 +213,21 @@ export function Tracker({
 						{data.areas.map((area) => block(area.name, area))}
 						{block(data.areas.length ? "Everything else" : "What you did")}
 					</div>
-					<div className="mt-7 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-3">
-						<p className="flex flex-wrap items-baseline gap-x-3">
-							{run > 1 && (
-								<b className="text-lg">{plural(run, "day")} without a zero</b>
-							)}
-							<Link href="/app/progress">See your progress</Link>
-						</p>
+					<div className="mt-7 flex flex-wrap items-center gap-2.5">
+						{run > 1 && (
+							<b className="mr-1.5 text-lg max-sm:mb-1 max-sm:w-full">
+								{plural(run, "day")} without a zero
+							</b>
+						)}
+						<Link
+							href="/app/progress"
+							className={buttonVariants({ variant: "outline" })}
+						>
+							See your progress
+						</Link>
 						<Button
-							variant="link"
-							className="border-x-0"
+							variant="outline"
+							className="sm:ml-auto"
 							onClick={() => show({ form: "area" })}
 						>
 							Add an area
