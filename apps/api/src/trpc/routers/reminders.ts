@@ -109,4 +109,33 @@ export const remindersRouter = router({
 				message: "It didn’t go through. Turn the reminder off and on again.",
 			});
 	}),
+
+	/** Temporary, for trying notifications out on a phone. */
+	testLater: protectedProcedure
+		.input(
+			z.object({
+				text: z.string().trim().min(1).max(100),
+				minutes: z.int().min(0).max(60),
+			}),
+		)
+		.mutation(async ({ ctx, input: { text, minutes } }) => {
+			const userId = ctx.session.user.id;
+			const [device] = await ctx.db
+				.select({ endpoint: s.pushSubscription.endpoint })
+				.from(s.pushSubscription)
+				.where(eq(s.pushSubscription.userId, userId))
+				.limit(1);
+			if (!device)
+				throw new TRPCError({
+					code: "BAD_REQUEST",
+					message: "Turn the reminder on for this device first.",
+				});
+			// ponytail: kept in memory, so a restart or a deploy loses it. Fine for a test.
+			setTimeout(() => {
+				notify(ctx.db, userId, {
+					title: text,
+					body: "A test from No Zero Days.",
+				}).catch((error) => console.error("test push:", error));
+			}, minutes * 60_000).unref();
+		}),
 });

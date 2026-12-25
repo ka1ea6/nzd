@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { CalendarSetting } from "@/components/calendar-setting";
 import { ReminderSettings } from "@/components/reminder-settings";
 import { SignOut } from "@/components/sign-out";
+import { TestNotification } from "@/components/test-notification";
 import { HEX, tint } from "@/lib/colors";
 import { getDays, getMe } from "@/lib/me";
 import { getQueryClient, HydrateClient, trpc } from "@/lib/trpc/server";
@@ -22,6 +23,7 @@ export default async function SettingsPage() {
 				</p>
 				<HydrateClient>
 					<ReminderSettings />
+					<TestNotification />
 				</HydrateClient>
 			</div>
 			<div className="tile mt-4 p-6! sm:p-8!" style={tint(HEX.green)}>
