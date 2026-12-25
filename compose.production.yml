@@ -85,6 +85,8 @@ services:
       dockerfile: docker/web.Dockerfile
       args:
         NEXT_PUBLIC_API_URL: https://${WEB_DOMAIN}
+        NEXT_PUBLIC_POSTHOG_KEY: ${POSTHOG_PROJECT_TOKEN:-}
+        NEXT_PUBLIC_POSTHOG_HOST: ${POSTHOG_HOST:-https://us.i.posthog.com}
     restart: unless-stopped
     environment:
       API_INTERNAL_URL: http://api:4100 # server-rendered pages skip the public internet

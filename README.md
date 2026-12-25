@@ -90,6 +90,12 @@ A username and a password. Better Auth needs an email, so `apps/api/src/auth.ts`
 - **Forgot your password?** sends a link that works once, for an hour, and names the account. Using it logs the account out everywhere. The page says the same thing whether or not the email has an account. Someone without an email can't reset their password.
 - **Mail** (`apps/api/src/mail.ts`) goes through Resend with `RESEND_API_KEY` and `MAIL_FROM`. Without them, development prints it in the API's terminal, and a live site doesn't offer to add an email.
 
+## Analytics
+
+PostHog, only when the site is built with `NEXT_PUBLIC_POSTHOG_KEY`. It gets usernames, which pages are opened, clicks, "signed up", "logged in", the name of each change that's saved (`habits.mark`, `plans.add`), and screen recordings, once those are turned on in the PostHog project.
+
+It never gets an email or anything people write. `apps/web/lib/scrub.ts` has the list of the app's own words, and any other text, label or input shows as asterisks, in recordings and clicks alike. A new button reads as asterisks until its words are added there. Pictures are blanked out, and page titles and the secrets in links are removed. Requests go through `/ingest` on our own domain, and `apps/web/proxy.ts` takes the login cookie off them.
+
 ## Deploying
 
 Every push to `main` runs `.github/workflows/deploy.yml`. It copies the code to the VPS, builds the images there (`docker/`), backs up Postgres, runs the migrations, restarts and checks that the site answers. The containers listen on `127.0.0.1:5400` (API) and `127.0.0.1:5402` (web), and the VPS's own Caddy puts them on one domain, so the web app and the API share cookies without any extra setup.
@@ -104,6 +110,7 @@ Once, before the first push:
    - Secrets for the app, new ones rather than those in `apps/api/.env`: `POSTGRES_PASSWORD` and `BETTER_AUTH_SECRET` (`openssl rand -base64 32` for each), `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` (`bun run --cwd apps/api push:keys`).
    - Optional, for pictures: a private R2 bucket and an API token with Object Read & Write on that bucket only. Variables `R2_ACCOUNT_ID` and `R2_BUCKET`, secrets `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.
    - Optional, for emails: a domain verified at Resend and an API key with sending access only. Variable `MAIL_FROM`, such as `No Zero Days <hello@nzd.ka1ea6.space>`, and secret `RESEND_API_KEY`.
+   - Optional, for analytics: variables `POSTHOG_PROJECT_TOKEN` (it starts with `phc_` and is public) and, outside the US, `POSTHOG_HOST` (`https://eu.i.posthog.com`).
 
 Keep the first four app secrets. Postgres only reads its password the first time it starts, a new auth secret logs everyone out, and new push keys end everyone's reminders.
 

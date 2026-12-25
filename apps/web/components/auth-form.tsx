@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { track } from "@/lib/analytics";
 import { authClient } from "@/lib/auth-client";
 
 /** What to say when a call to log in, sign up or reset fails. */
@@ -51,6 +52,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
 			setPending(false);
 			return;
 		}
+		track(isNew ? "signed up" : "logged in");
 		router.replace("/app");
 		router.refresh();
 	}

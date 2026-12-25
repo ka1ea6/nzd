@@ -1,0 +1,45 @@
+import type { CaptureResult } from "posthog-js";
+
+// What PostHog may see. People write private things here, so anything not known to be ours is hidden.
+
+/** PostHog's own events that we want. The rest carry what's on the page. */
+const ALLOWED = new Set(["$pageview", "$pageleave", "$identify", "$snapshot"]);
+
+/** Our own words, so a recording can be followed. Any other text shows as asterisks. */
+const OURS = new Set(
+	`A zero day|Add a habit|Add a note or picture|Add an area|Add an email|Add area|Add habit|Add to plans|Another day|Anyone|Area|Back to log in|Calendar|Cancel|Challenges|Change email|Colour|Copy this link|Day|Delete|Delete this challenge|Details|Do you want to|Done today|Edit|Edit area|Edit habit|Edit plan|Email|Ethiopian|Evening reminder|Every day|Every month|Everything else|First day|Forgot your password?|Go to Settings|Gregorian|How many steps it’s worth|How often|I did it today|I slipped|Install the app|Invite|Invite people|Join|Just once|Keep doing|Leave|Leave this challenge|Log in|Log it|Log it under|Log out|Manage|Menu|Name|New password|No Zero Days|No area|Notes and pictures|Nothing planned for today.|Nothing planned yet.|Open to everyone|Password|Pause|People I invite|Pick a new password|Plan something|Plans|Remove|Remove this plan|Remove this area|Save|Save it|See all|See your progress|Send me a link|Send the link|Settings|Share|Share it|Shared|Sign up|Skip today|Something you did|Start a challenge|Stop doing|Take a step forward today|Take out|Take someone out|Today|Tomorrow|Turn off|Turn on|Undo|Username|What are you working on?|What do you want to do?|When|Who can join|Write down something you did|Your password|Your progress|Yours|You’re not in one yet.`
+		.toLowerCase()
+		.split("|"),
+);
+
+export const hide = (text: string) =>
+	OURS.has(text.trim().toLowerCase()) ? text : text.replace(/\S/g, "*");
+
+/** The labels read out by screen readers often have a habit's name in them. */
+export const hideAttribute = (name: string, value: string) =>
+	["aria-label", "title", "alt", "placeholder", "value", "content"].includes(
+		name,
+	)
+		? hide(value)
+		: value;
+
+/** Drops the events we don't want, page titles, and the secrets in links that open something. */
+export function scrub(event: CaptureResult | null): CaptureResult | null {
+	if (!event || (event.event.startsWith("$") && !ALLOWED.has(event.event)))
+		return null;
+	// Addresses are in a dozen properties and all through a recording, so clean them all at once.
+	const clean = <T>(value: T): T =>
+		value &&
+		JSON.parse(
+			JSON.stringify(value)
+				.replace(/\/s\/[0-9a-f-]{36}/gi, "/s/[id]")
+				.replace(/([?&]token=)[^"&#]*/gi, "$1[token]"),
+		);
+	const { title: _, ...properties } = clean(event.properties);
+	return {
+		...event,
+		properties,
+		$set: clean(event.$set),
+		$set_once: clean(event.$set_once),
+	};
+}
