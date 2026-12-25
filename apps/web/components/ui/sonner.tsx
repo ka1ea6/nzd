@@ -40,7 +40,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
           title: "font-semibold!",
           description: "text-white/70! text-xs!",
           actionButton:
-            "h-8! bg-transparent! px-2! font-semibold! text-sm!",
+            "h-8! bg-white/15! px-3! font-semibold! text-sm! text-white!",
         },
       }}
       {...props}
