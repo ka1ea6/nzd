@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { schema as s } from "@nzd/db";
-import { addDays, dayIn, MAX_PICTURE } from "@nzd/db/rules";
+import { addDays, dayIn, MAX_PICTURE, planDay } from "@nzd/db/rules";
 import { eq, inArray, sql } from "drizzle-orm";
 import express from "express";
 import { auth } from "./auth.ts";
@@ -228,6 +228,62 @@ test("removing an area keeps what was in it", async () => {
 	await assert.rejects(kal.areas.add({ name: "work", color: "green" }), {
 		code: "CONFLICT",
 	});
+});
+
+test("a plan counts for nothing until it's done, then it's a one-off", async () => {
+	const areaId = (await kal.tracked()).areas[0]?.id ?? "";
+	const before = (await kal.tracked()).wins.length;
+	const once = { repeat: null, doneUntil: null };
+	const plan = {
+		...once,
+		areaId,
+		day: addDays(today, 3),
+		text: "Book the  gym",
+	};
+	await kal.plans.add(plan);
+	await kal.plans.add({
+		...once,
+		areaId: null,
+		day: today,
+		text: "Call mum",
+	});
+	const { plans, wins } = await kal.tracked();
+	assert.deepEqual(
+		plans.map((p) => p.text),
+		["Call mum", "Book the gym"],
+	);
+	assert.equal(wins.length, before);
+
+	const id = plans[1]?.id ?? "";
+	const no = { code: "NOT_FOUND" };
+	await assert.rejects(eve.plans.add(plan), no);
+	await assert.rejects(eve.plans.update({ id, ...plan, areaId: null }), no);
+	await assert.rejects(eve.plans.done({ id, day: today }), no);
+	await eve.plans.remove({ id });
+	assert.equal((await kal.tracked()).plans.length, 2);
+
+	await kal.plans.update({ id, ...plan, day: today, text: "Join the gym" });
+	const winId = await kal.plans.done({ id, day: today });
+	await assert.rejects(kal.plans.done({ id, day: today }), no); // only once
+	const after = await kal.tracked();
+	assert.deepEqual(
+		after.wins.find((w) => w.id === winId),
+		{ id: winId, areaId, day: today, text: "Join the gym" },
+	);
+	await kal.plans.remove({ id: after.plans[0]?.id ?? "" });
+	await kal.wins.remove({ id: winId });
+	assert.deepEqual((await kal.tracked()).plans, []);
+
+	// One that repeats stays, and moves on to its next time.
+	await kal.plans.add({ ...plan, repeat: "week" }); // in 3 days, then every week
+	const [weekly] = (await kal.tracked()).plans;
+	assert.ok(weekly);
+	const early = await kal.plans.done({ id: weekly.id, day: today });
+	const [moved] = (await kal.tracked()).plans;
+	assert.ok(moved);
+	assert.equal(planDay(moved, today), addDays(today, 10));
+	await kal.wins.remove({ id: early });
+	await kal.plans.remove({ id: weekly.id });
 });
 
 test("nobody can reach someone else's data", async () => {
@@ -547,9 +603,13 @@ test("the reminder goes out once, and only on a zero day", async () => {
 		await k.reminders.turnOn({ ...at, device: device("kal") });
 		await e.reminders.turnOn({ ...at, device: device("eve") });
 
+		let said = "";
 		const remind = async () => {
 			const reached: string[] = [];
-			await remindZeroDays(tx as never, async (to) => reached.push(to.userId));
+			await remindZeroDays(tx as never, async (to, message) => {
+				reached.push(to.userId);
+				said = message.body;
+			});
 			return reached;
 		};
 		const change = (values: object) => tx.update(s.reminder).set(values);
@@ -567,6 +627,15 @@ test("the reminder goes out once, and only on a zero day", async () => {
 		await e.habits.mark({ id, day: today, count: 1 });
 		await change(yesterday);
 		assert.deepEqual(await remind(), [eveId]);
+
+		// It names something planned, but not for a day that's still to come.
+		assert.ok(!said.includes("planned"));
+		const plan = { areaId: null, text: "Run", repeat: null, doneUntil: null };
+		await e.plans.add({ ...plan, day: addDays(today, -2) });
+		await e.plans.add({ ...plan, day: addDays(today, 1), text: "Later" });
+		await change(yesterday);
+		assert.deepEqual(await remind(), [eveId]);
+		assert.match(said, /“Run”/);
 
 		await change({ ...yesterday, time: "23:59:59.999" });
 		assert.deepEqual(await remind(), []); // not yet

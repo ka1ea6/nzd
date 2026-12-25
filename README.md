@@ -44,6 +44,7 @@ All of them live in `packages/db/src/rules.ts`, which the web app and the API sh
 - **Your progress** (`/app/progress`): steps by area and how often each habit hit its target, over the last 7 days, 4 weeks, 12 weeks or 12 months (13 in the Ethiopian calendar). “Up from” compares with the same number of days just before. An unfinished day, week or month isn’t counted as a miss.
 - **At risk:** a weekly, monthly or yearly habit that can afford to miss at most one more day. It moves to the top of its area.
 - **Areas:** you add your own, each with a colour. The streak is weeks in a row with something done, whether a habit or a one-off. Weeks start on Monday.
+- **Plans:** a one-off that isn't done yet, for today or later. It counts for nothing until it's ticked, when it becomes a one-off on that day. One that isn't done stays on today's list until it's done or removed. One that repeats (every day, week or month) moves to its next time when it's ticked or skipped, and missed ones don't pile up. Unlike a habit it has no target or streak. Days to come open from the week strip, to plan on them.
 - **Changing a schedule** sets `habit.since`, and streaks ignore everything before it.
 - **Habits are archived, never deleted,** because deleting one would turn past days back into zeros.
 
@@ -54,7 +55,7 @@ Days are plain dates in the person's own timezone, which the browser keeps in a 
 An area or a habit can be shared with people by username, and with anyone who has its link (`apps/api/src/trpc/routers/shares.ts`). Both open the same read-only page, `/s/<id>`.
 
 - An area brings its habits, streaks and one-offs. A habit brings only itself.
-- Notes on what set off a slip are never sent to anyone else.
+- Plans and notes on what set off a slip are never sent to anyone else.
 - Turning a link off kills it for good; turning it on again makes a new one.
 - What someone isn't allowed to see answers "not found", the same as if it didn't exist.
 
@@ -73,7 +74,7 @@ Something to do or avoid together for 1 to 366 days, either invite only or open 
 
 ## Evening reminder
 
-Web push, sent by the API (`apps/api/src/push.ts`). Every minute, one query claims each person whose time has come and whose day, in their timezone, is still a zero. Each person hears at most once a day.
+Web push, sent by the API (`apps/api/src/push.ts`). Every minute, one query claims each person whose time has come and whose day, in their timezone, is still a zero. Each person hears at most once a day. If something was planned, it names it.
 
 It needs a VAPID key pair in `apps/api/.env`: run `bun run --cwd apps/api push:keys` once and keep it, because new keys end everyone's reminders. Without keys the app says reminders aren't set up. Browsers only allow notifications on `localhost` or over HTTPS, and iPhones only after the app is added to the home screen.
 

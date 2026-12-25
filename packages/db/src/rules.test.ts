@@ -14,9 +14,11 @@ import {
 	ethiopianMonth,
 	habitRecord,
 	isDay,
+	isPlannedOn,
 	type Pause,
 	periodEnd,
 	periodStart,
+	planDay,
 	type Schedule,
 	stepsByDay,
 	stepsByWeekday,
@@ -374,4 +376,45 @@ test("progress: looking back over part of the history", () => {
 		),
 		null,
 	);
+});
+
+test("a plan that repeats comes round again once it's done, and never piles up", () => {
+	const plan = (
+		day: string,
+		repeat: "day" | "week" | "month" | null,
+		doneUntil: string | null = null,
+	) => ({ day, repeat, doneUntil });
+	// Just once: it stays where it was put.
+	assert.equal(planDay(plan("2026-12-20", null), T), "2026-12-20");
+	// Every Monday, from the 7th.
+	const monday = "2026-12-07";
+	assert.equal(planDay(plan("2026-12-28", "week"), T), "2026-12-28");
+	assert.equal(planDay(plan(monday, "week"), T), "2026-12-21"); // three missed, one shown
+	assert.equal(planDay(plan(monday, "week", "2026-12-21"), T), "2026-12-28");
+	assert.equal(planDay(plan(monday, "week", T), T), "2026-12-28"); // done late
+	assert.equal(planDay(plan(monday, "week", "2026-12-28"), T), "2027-01-04"); // done early
+	assert.equal(planDay(plan(monday, "day"), T), T);
+	assert.equal(planDay(plan(monday, "day", T), T), addDays(T, 1));
+	// The 31st is the last day of a shorter month, without drifting.
+	const last = "2026-01-31";
+	assert.equal(planDay(plan(last, "month", last), "2026-02-01"), "2026-02-28");
+	assert.equal(
+		planDay(plan(last, "month", "2026-02-28"), "2026-03-01"),
+		"2026-03-31",
+	);
+	assert.equal(planDay(plan(last, "month"), "2026-03-30"), "2026-02-28");
+	assert.equal(
+		planDay(plan("2026-11-15", "month", "2026-12-15"), T),
+		"2027-01-15",
+	);
+
+	const weekly = plan(monday, "week", "2026-12-28");
+	const days = (p: ReturnType<typeof plan>) =>
+		Array.from({ length: 21 }, (_, i) => addDays(T, i)).filter((d) =>
+			isPlannedOn(p, d, T),
+		);
+	assert.deepEqual(days(weekly), ["2027-01-04", "2027-01-11"]);
+	assert.deepEqual(days(plan("2026-12-30", null)), ["2026-12-30"]);
+	assert.deepEqual(days(plan("2026-12-31", "month")), ["2026-12-31"]);
+	assert.equal(days(plan("2027-01-05", "day")).length, 9);
 });

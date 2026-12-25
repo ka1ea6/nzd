@@ -50,6 +50,20 @@
       "when": 1798188822517,
       "tag": "0006_late_ultragirl",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798216966748,
+      "tag": "0007_tranquil_maverick",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798217332142,
+      "tag": "0008_peaceful_wendigo",
+      "breakpoints": true
     }
   ]
 }

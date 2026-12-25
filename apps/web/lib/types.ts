@@ -2,7 +2,9 @@ import type { AppRouter } from "@nzd/api/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 
 type Outputs = inferRouterOutputs<AppRouter>;
-export type Tracked = Outputs["tracked"];
+/** What's been done. Someone else's never comes with plans. */
+export type Tracked = Omit<Outputs["tracked"], "plans">;
+export type Plan = Outputs["tracked"]["plans"][number];
 export type Challenge = Outputs["challenges"]["get"];
 export type Challenges = Outputs["challenges"]["list"];
 export type Area = Tracked["areas"][number];

@@ -1,5 +1,6 @@
 import { type Db, schema as s } from "@nzd/db";
-import { eq, sql } from "drizzle-orm";
+import { planDay } from "@nzd/db/rules";
+import { asc, eq, sql } from "drizzle-orm";
 import webpush, { WebPushError } from "web-push";
 import { env } from "./env.ts";
 
@@ -87,19 +88,31 @@ export async function remindZeroDays(db: Db, send?: Send) {
 					where ${habit.userId} = ${r.userId} and ${habit.kind} = 'keep' and ${habitEntry.day} = ${now}::date
 				)`,
 		)
-		.returning({ userId: r.userId });
+		.returning({ userId: r.userId, today: r.lastSent });
 	await Promise.all(
-		claimed.map(({ userId }) =>
-			notify(
+		claimed.map(async ({ userId, today }) => {
+			const plans = await db
+				.select()
+				.from(s.plan)
+				.where(eq(s.plan.userId, userId))
+				.orderBy(asc(s.plan.createdAt));
+			// Today's first, then whatever was left from the days before.
+			const [plan] = plans
+				.map(({ text, ...p }) => ({ text, day: planDay(p, today ?? "") }))
+				.filter((p) => p.day <= (today ?? ""))
+				.sort((a, b) => b.day.localeCompare(a.day));
+			await notify(
 				db,
 				userId,
 				{
 					title: "Today is still a zero",
-					body: "One step forward and today counts.",
+					body: plan
+						? `You planned “${plan.text}”. That’s enough to make today count.`
+						: "One step forward and today counts.",
 				},
 				send,
-			),
-		),
+			);
+		}),
 	);
 	return claimed.map((c) => c.userId);
 }

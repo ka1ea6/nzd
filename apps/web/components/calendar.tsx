@@ -67,11 +67,35 @@ function DaySquare({
 	);
 }
 
-/** One day of the week, ringed in the colours of the areas that moved. */
-function DayRing({ d, dates, today, start, day, mark }: Shared & { d: Day }) {
+type Planning = {
+	/** How many plans there are for a day still to come. */
+	planned: (day: Day) => number;
+};
+
+/** One day of the week, ringed in the colours of the areas that moved. Days to come open too. */
+function DayRing({
+	d,
+	dates,
+	today,
+	start,
+	day,
+	mark,
+	planned,
+}: Shared & Planning & { d: Day }) {
 	const number = <span>{dates.date(d)}</span>;
-	if (d > today || (d < start && d !== day))
-		return <span className="day-ring">{number}</span>;
+	if (d > today)
+		return (
+			<Link
+				href={dayHref(d, today)}
+				prefetch={false}
+				aria-current={d === day ? "date" : undefined}
+				aria-label={`${dates.longDay(d)}: ${planned(d) || "nothing"} planned`}
+				className={cn("day-ring", d !== day && "text-muted-foreground!")}
+			>
+				{number}
+			</Link>
+		);
+	if (d < start && d !== day) return <span className="day-ring">{number}</span>;
 	const { label, colors } = mark(d);
 	return (
 		<Link
@@ -88,8 +112,8 @@ function DayRing({ d, dates, today, start, day, mark }: Shared & { d: Day }) {
 }
 
 /** The week being looked at, with a way to the days around it. */
-export function Week(props: Shared & { day: Day }) {
-	const { day, today, start, mark, dates } = props;
+export function Week(props: Shared & Planning & { day: Day }) {
+	const { day, today, start, mark, dates, planned } = props;
 	const monday = periodStart(day, "week");
 	const step = "mb-6 grid h-11 w-7 shrink-0 place-items-center rounded-lg";
 	return (
@@ -123,24 +147,21 @@ export function Week(props: Shared & { day: Day }) {
 							<DayRing d={d} {...props} />
 							<span aria-hidden="true" className="mt-1 block h-5 font-semibold">
 								{counts && signed(mark(d).score ?? 0)}
+								{d > today && planned(d) > 0 && (
+									<span className="mx-auto mt-1.5 block size-1.5 rounded-full bg-foreground" />
+								)}
 							</span>
 						</li>
 					);
 				})}
 			</ol>
-			{day < today ? (
-				<Link
-					href={dayHref(addDays(day, 1), today)}
-					aria-label="Day after"
-					className={step}
-				>
-					<ChevronRightIcon className="size-5" />
-				</Link>
-			) : (
-				<span className={cn(step, "opacity-25")}>
-					<ChevronRightIcon className="size-5" />
-				</span>
-			)}
+			<Link
+				href={dayHref(addDays(day, 1), today)}
+				aria-label="Day after"
+				className={step}
+			>
+				<ChevronRightIcon className="size-5" />
+			</Link>
 		</nav>
 	);
 }

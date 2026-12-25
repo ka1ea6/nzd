@@ -2,6 +2,7 @@ import { protectedProcedure, publicProcedure, router } from "./init.ts";
 import { areasRouter } from "./routers/areas.ts";
 import { challengesRouter } from "./routers/challenges.ts";
 import { habitsRouter } from "./routers/habits.ts";
+import { plansRouter } from "./routers/plans.ts";
 import { remindersRouter } from "./routers/reminders.ts";
 import { sharesRouter } from "./routers/shares.ts";
 import { winsRouter } from "./routers/wins.ts";
@@ -17,6 +18,7 @@ export const appRouter = router({
 	areas: areasRouter,
 	habits: habitsRouter,
 	wins: winsRouter,
+	plans: plansRouter,
 	reminders: remindersRouter,
 	shares: sharesRouter,
 	challenges: challengesRouter,

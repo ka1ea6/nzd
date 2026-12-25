@@ -20,6 +20,7 @@ import { Week } from "@/components/calendar";
 import { MyChallenges } from "@/components/challenges";
 import { HabitForm } from "@/components/habit-form";
 import { HabitRow } from "@/components/habit-row";
+import { Plans, plannedOn } from "@/components/plans";
 import { Sheet } from "@/components/reveal";
 import { ShareForm } from "@/components/share";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -101,7 +102,11 @@ export function Tracker({
 	const run = dayStreaks(new Set(Object.keys(doneByDay(data))), today).current;
 	// Nothing added or logged yet.
 	const isNew =
-		isToday && !data.areas.length && !data.habits.length && !data.wins.length;
+		isToday &&
+		!data.areas.length &&
+		!data.habits.length &&
+		!data.wins.length &&
+		!data.plans.length;
 
 	// Archived habits still show on the days they were done.
 	const habits = data.habits.filter(
@@ -209,7 +214,12 @@ export function Tracker({
 					</p>
 				</div>
 				{!isNew && (
-					<Week {...dayCalendar(data, joined, today)} day={day} dates={dates} />
+					<Week
+						{...dayCalendar(data, joined, today)}
+						day={day}
+						dates={dates}
+						planned={(d) => plannedOn(data.plans, d, today).length}
+					/>
 				)}
 			</div>
 
@@ -232,6 +242,9 @@ export function Tracker({
 						{data.areas.map((area) => block(area.name, area))}
 						{block(data.areas.length ? "Everything else" : "What you did")}
 					</div>
+					{isToday && (
+						<Plans plans={data.plans} areas={data.areas} today={today} />
+					)}
 					{isToday && myChallenges}
 					<div className="mt-9 flex flex-wrap items-center gap-2.5">
 						{run > 1 && (

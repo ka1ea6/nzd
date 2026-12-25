@@ -8,7 +8,7 @@ import { asc, desc, eq } from "drizzle-orm";
  * ponytail: sends every entry ever, about 17 bytes a tick; send a year at a time if that gets slow.
  */
 export async function tracked(db: Db, userId: string) {
-	const [areas, habits, entries, pauses, wins] = await Promise.all([
+	const [areas, habits, entries, pauses, wins, plans] = await Promise.all([
 		db
 			.select({ id: s.area.id, name: s.area.name, color: s.area.color })
 			.from(s.area)
@@ -50,6 +50,18 @@ export async function tracked(db: Db, userId: string) {
 			.from(s.win)
 			.where(eq(s.win.userId, userId))
 			.orderBy(desc(s.win.day), asc(s.win.createdAt)),
+		db
+			.select({
+				id: s.plan.id,
+				areaId: s.plan.areaId,
+				day: s.plan.day,
+				text: s.plan.text,
+				repeat: s.plan.repeat,
+				doneUntil: s.plan.doneUntil,
+			})
+			.from(s.plan)
+			.where(eq(s.plan.userId, userId))
+			.orderBy(asc(s.plan.day), asc(s.plan.createdAt)),
 	]);
 	const byHabit = new Map<
 		string,
@@ -70,5 +82,6 @@ export async function tracked(db: Db, userId: string) {
 			pauses: pauses.filter((p) => p.habitId === h.id),
 		})),
 		wins,
+		plans,
 	};
 }

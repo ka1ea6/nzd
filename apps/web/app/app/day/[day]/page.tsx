@@ -1,5 +1,6 @@
 import { FIRST_DAY, isDay } from "@nzd/db/rules";
 import { notFound, redirect } from "next/navigation";
+import { DayToCome } from "@/components/plans";
 import { Tracker } from "@/components/tracker";
 import { getDates, getDays } from "@/lib/me";
 import { getQueryClient, HydrateClient, trpc } from "@/lib/trpc/server";
@@ -14,12 +15,16 @@ export async function generateMetadata({ params }: Props) {
 export default async function DayPage({ params }: Props) {
 	const { day } = await params;
 	const days = await getDays();
-	if (!isDay(day) || day < FIRST_DAY || day > days.today) notFound();
+	if (!isDay(day) || day < FIRST_DAY || day >= "2100-01-01") notFound();
 	if (day === days.today) redirect("/app");
 	await getQueryClient().fetchQuery(trpc.tracked.queryOptions());
 	return (
 		<HydrateClient>
-			<Tracker {...days} day={day} />
+			{day > days.today ? (
+				<DayToCome {...days} day={day} />
+			) : (
+				<Tracker {...days} day={day} />
+			)}
 		</HydrateClient>
 	);
 }

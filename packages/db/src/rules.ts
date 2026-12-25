@@ -10,6 +10,10 @@ export type Kind = (typeof KINDS)[number];
 export const PERIODS = ["day", "week", "month", "year"] as const;
 export type Period = (typeof PERIODS)[number];
 
+/** How often a plan can come back. */
+export const REPEATS = ["day", "week", "month"] as const;
+export type Repeat = (typeof REPEATS)[number];
+
 /** The most a picture can weigh, in bytes. The web app shrinks them to fit. */
 export const MAX_PICTURE = 2_000_000;
 /** How many go with one note. */
@@ -124,6 +128,56 @@ export function periodEnd(day: Day, period: Period): Day {
 	return addDays(
 		periodStart(addDays(periodStart(day, period), next), period),
 		-1,
+	);
+}
+
+/** Something to do on `day`, and if it repeats, on every one after it that `doneUntil` hasn't passed. */
+export type Planned = {
+	day: Day;
+	repeat: Repeat | null;
+	/** The last time that's been done or skipped. Everything up to it is dealt with. */
+	doneUntil: Day | null;
+};
+
+/** The nth time a plan comes round, from 0. The 31st is the last day of a shorter month. */
+function nthTime(start: Day, repeat: Repeat, n: number): Day {
+	if (repeat !== "month") return addDays(start, repeat === "week" ? 7 * n : n);
+	const [year = 0, month = 0, date = 0] = start.split("-").map(Number);
+	const first = toDay(Date.UTC(year, month - 1 + n));
+	const length = Number(periodEnd(first, "month").slice(8));
+	return addDays(first, Math.min(date, length) - 1);
+}
+
+/** Which time a plan came round last, by `day`. */
+function timesBy(start: Day, repeat: Repeat, day: Day) {
+	if (repeat !== "month")
+		return Math.floor(daysBetween(start, day) / (repeat === "week" ? 7 : 1));
+	const months = (d: Day) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7));
+	const n = months(day) - months(start);
+	return nthTime(start, repeat, n) > day ? n - 1 : n;
+}
+
+/**
+ * The day a plan is for, seen from today: the last one that was missed, or the next one. Missing
+ * several doesn't pile them up.
+ */
+export function planDay({ day, repeat, doneUntil }: Planned, today: Day): Day {
+	if (!repeat) return day;
+	const next =
+		doneUntil && doneUntil >= day
+			? nthTime(day, repeat, timesBy(day, repeat, doneUntil) + 1)
+			: day;
+	return next < today
+		? nthTime(day, repeat, timesBy(day, repeat, today))
+		: next;
+}
+
+/** Whether a plan is for `on`, today or later. */
+export function isPlannedOn(plan: Planned, on: Day, today: Day) {
+	const next = planDay(plan, today);
+	if (!plan.repeat || on <= next) return on === next;
+	return (
+		nthTime(plan.day, plan.repeat, timesBy(plan.day, plan.repeat, on)) === on
 	);
 }
 
