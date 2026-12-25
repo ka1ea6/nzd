@@ -79,12 +79,12 @@ export function Pills<T extends string | number>({
 	options: readonly T[];
 }) {
 	return (
-		<div className="grid auto-cols-fr grid-flow-col gap-2">
+		<div className="flex gap-2">
 			{options.map((option) => (
 				<label
 					key={option}
 					className={cn(
-						"grid h-11 place-items-center rounded-lg bg-(--control) font-semibold capitalize has-checked:bg-foreground has-checked:text-white",
+						"grid h-11 flex-auto basis-10 place-items-center whitespace-nowrap rounded-lg px-2 bg-(--control) font-semibold has-checked:bg-foreground has-checked:text-white",
 						focus,
 					)}
 				>
@@ -95,7 +95,7 @@ export function Pills<T extends string | number>({
 						checked={value === option}
 						onChange={() => onChange(option)}
 					/>
-					{option}
+					<span className="block first-letter:uppercase">{option}</span>
 				</label>
 			))}
 		</div>

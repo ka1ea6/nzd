@@ -1,13 +1,12 @@
 import {
 	addDays,
 	type Day,
-	daysBetween,
 	ethiopianMonth,
 	FIRST_DAY,
 	type Period,
 	periodEnd,
-	periodStart,
 	toEthiopian,
+	weekdayOf,
 } from "@nzd/db/rules";
 
 const format = (day: Day, options: Intl.DateTimeFormatOptions) =>
@@ -32,8 +31,7 @@ const MONTHS = [
 	"ነሐሴ",
 	"ጳጉሜን",
 ];
-const dayName = (day: Day) =>
-	DAYS[daysBetween(periodStart(day, "week"), day)] ?? "";
+const dayName = (day: Day) => DAYS[weekdayOf(day)] ?? "";
 const month = (day: Day) => MONTHS[toEthiopian(day).month - 1] ?? "";
 const monthDay = (day: Day) => `${month(day)} ${toEthiopian(day).date}`;
 
@@ -51,6 +49,8 @@ export type Dates = {
 	/** The first and last day of each month. */
 	months: (year: number) => { from: Day; to: Day }[];
 	yearStart: (year: number) => Day;
+	/** A weekday's or month's name, cut to fit under a bar. */
+	short: (name: string) => string;
 };
 
 export const CALENDARS = {
@@ -68,6 +68,7 @@ export const CALENDARS = {
 				return { from, to: periodEnd(from, "month") };
 			}),
 		yearStart: (year) => `${year}-01-01`,
+		short: (name) => name.slice(0, 3),
 	},
 	ethiopian: {
 		weekday: dayName,
@@ -82,6 +83,7 @@ export const CALENDARS = {
 				to: addDays(ethiopianMonth(year, i + 2), -1),
 			})),
 		yearStart: (year) => ethiopianMonth(year, 1),
+		short: (name) => name.slice(0, 2),
 	},
 } satisfies Record<string, Dates>;
 export type Calendar = keyof typeof CALENDARS;
@@ -98,6 +100,13 @@ export function pickYear(asked: string | undefined, today: Day, dates: Dates) {
 
 export const isCalendar = (name?: string): name is Calendar =>
 	!!name && Object.hasOwn(CALENDARS, name);
+
+/** How far back the progress page can look. */
+export const RANGES = ["week", "month", "3 months", "year"] as const;
+export type Range = (typeof RANGES)[number];
+/** How the progress graphs can look. */
+export const GRAPHS = ["bars", "line"] as const;
+export type Graph = (typeof GRAPHS)[number];
 
 export const dayHref = (day: Day, today: Day) =>
 	day === today ? "/app" : `/app/day/${day}`;

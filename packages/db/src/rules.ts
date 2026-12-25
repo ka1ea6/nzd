@@ -213,8 +213,14 @@ export function habitStreak(habit: Tracked, day: Day) {
 /**
  * The longest run, and how many periods went to plan. `created` is the day the habit was added.
  * For "keep", the first and current periods only count if they hit: neither was a full chance.
+ * With `from`, `hits` and `total` leave out the periods before the one it falls in.
  */
-export function habitRecord(habit: Tracked, created: Day, day: Day) {
+export function habitRecord(
+	habit: Tracked,
+	created: Day,
+	day: Day,
+	from: Day = FIRST_DAY,
+) {
 	const { kind, target, period, since } = habit;
 	let longest = habitStreak(habit, day);
 
@@ -226,8 +232,10 @@ export function habitRecord(habit: Tracked, created: Day, day: Day) {
 			longest = Math.max(longest, daysBetween(last, d) - 1);
 			last = d;
 		}
-		const total = Math.max(0, daysBetween(start, day) + 1);
-		return { longest, hits: total - slips.length, total };
+		const counted = from > start ? from : start;
+		const total = Math.max(0, daysBetween(counted, day) + 1);
+		const slipped = slips.filter((d) => d >= counted).length;
+		return { longest, hits: total - slipped, total };
 	}
 
 	const totals = totalsTo(habit, day);
@@ -245,10 +253,11 @@ export function habitRecord(habit: Tracked, created: Day, day: Day) {
 		if (kind === "keep" && v === "missed" && (p === first || p === now))
 			continue;
 		if (kind === "stop" && v === "hit" && p === now) continue;
-		total++;
 		run = v === "hit" ? run + 1 : 0;
-		if (v === "hit") hits++;
 		longest = Math.max(longest, run);
+		if (p < periodStart(from, period)) continue;
+		total++;
+		if (v === "hit") hits++;
 	}
 	return { longest, hits, total };
 }
@@ -322,28 +331,79 @@ export function doneByDay({ habits, wins }: History, areaId?: string | null) {
 	return done;
 }
 
+type Steps = Record<Day, { forward: number; back: number }>;
+
 /**
  * Each day's counter: steps forward for what was done, steps back for slips. A habit moves it by its
  * weight once a day, however often it's logged, and a one-off by 1. It never decides whether a day
- * is a zero: only `doneByDay` does.
+ * is a zero: only `doneByDay` does. Takes an area the way `doneByDay` does.
  */
-export function stepsByDay({
-	habits,
-	wins,
-}: {
-	habits: readonly { kind: Kind; weight: number; entries: Entries }[];
-	wins: readonly { day: Day }[];
-}) {
-	const steps: Record<Day, { forward: number; back: number }> = {};
+export function stepsByDay(
+	{
+		habits,
+		wins,
+	}: {
+		habits: readonly {
+			areaId?: string | null;
+			kind: Kind;
+			weight: number;
+			entries: Entries;
+		}[];
+		wins: readonly { areaId?: string | null; day: Day }[];
+	},
+	areaId?: string | null,
+) {
+	const here = (item: { areaId?: string | null }) =>
+		areaId === undefined || item.areaId === areaId;
+	const steps: Steps = {};
 	const on = (day: Day) => {
 		steps[day] ??= { forward: 0, back: 0 };
 		return steps[day];
 	};
-	for (const { kind, weight, entries } of habits)
+	for (const { kind, weight, entries } of habits.filter(here))
 		for (const day of Object.keys(entries))
 			on(day)[kind === "keep" ? "forward" : "back"] += weight;
-	for (const { day } of wins) on(day).forward += 1;
+	for (const { day } of wins.filter(here)) on(day).forward += 1;
 	return steps;
+}
+
+/** Steps added up from one day to another, both included. */
+export function sumSteps(steps: Steps, from: Day, to: Day) {
+	const sum = { forward: 0, back: 0 };
+	for (const [d, { forward, back }] of Object.entries(steps))
+		if (d >= from && d <= to) {
+			sum.forward += forward;
+			sum.back += back;
+		}
+	return sum;
+}
+
+/** 0 is Monday. */
+export const weekdayOf = (day: Day) =>
+	daysBetween(periodStart(day, "week"), day);
+
+/** The average counter for each weekday, Monday first. Needs at least a week. */
+export function stepsByWeekday(steps: Steps, from: Day, to: Day) {
+	const sums = Array.from({ length: 7 }, () => ({ net: 0, days: 0 }));
+	for (let d = from; d <= to; d = addDays(d, 1)) {
+		const sum = sums[weekdayOf(d)];
+		if (!sum) continue;
+		sum.net += (steps[d]?.forward ?? 0) - (steps[d]?.back ?? 0);
+		sum.days++;
+	}
+	return sums.map(({ net, days }) => (days ? net / days : 0));
+}
+
+/** The weekday a daily habit is missed on most, 0 for Monday, or null if none stands out. */
+export function weakWeekday(habit: Tracked, from: Day, to: Day) {
+	const misses = Array(7).fill(0) as number[];
+	for (let d = from; d <= to; d = addDays(d, 1))
+		if ((habit.entries[d] ?? 0) < habit.target && !isPaused(habit.pauses, d))
+			misses[weekdayOf(d)] = (misses[weekdayOf(d)] ?? 0) + 1;
+	const most = Math.max(...misses);
+	const all = misses.reduce((a, b) => a + b, 0);
+	// Half as many again as an even spread would give it.
+	return most >= 3 && most * 7 >= all * 1.5 ? misses.indexOf(most) : null;
 }
 
 /** Weeks in a row with at least one thing done in the area, whether a habit or a one-off. */

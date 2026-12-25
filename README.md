@@ -41,6 +41,7 @@ All of them live in `packages/db/src/rules.ts`, which the web app and the API sh
 - **Stop doing, at most N:** the streak is finished periods in a row within the limit. Going over ends it at once.
 - **Pauses** (keep doing only): a paused day excuses a miss only if ticking it would have hit the target, so a week off covers a missed week but not a whole year. Excused periods neither count nor break the streak.
 - **Ethiopian calendar** (Settings, per device): only changes how dates are shown. Days are stored as Gregorian dates, and monthly and yearly habits still count by Gregorian month and year.
+- **Your progress** (`/app/progress`): steps by area and how often each habit hit its target, over the last 7 days, 4 weeks, 12 weeks or 12 months (13 in the Ethiopian calendar). “Up from” compares with the same number of days just before. An unfinished day, week or month isn’t counted as a miss.
 - **At risk:** a weekly, monthly or yearly habit that can afford to miss at most one more day. It moves to the top of its area.
 - **Areas:** you add your own, each with a colour. The streak is weeks in a row with something done, whether a habit or a one-off. Weeks start on Monday.
 - **Changing a schedule** sets `habit.since`, and streaks ignore everything before it.

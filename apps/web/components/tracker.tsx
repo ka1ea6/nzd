@@ -220,7 +220,7 @@ export function Tracker({
 							{run > 1 && (
 								<b className="text-lg">{plural(run, "day")} without a zero</b>
 							)}
-							<Link href="/app/year">See your year</Link>
+							<Link href="/app/progress">See your progress</Link>
 						</p>
 						<Button
 							variant="link"

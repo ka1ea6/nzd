@@ -19,8 +19,11 @@ import {
 	periodStart,
 	type Schedule,
 	stepsByDay,
+	stepsByWeekday,
 	habitStreak as streakOf,
+	sumSteps,
 	toEthiopian,
+	weakWeekday,
 } from "./rules.ts";
 
 const T = "2026-12-24"; // a Thursday
@@ -308,4 +311,67 @@ test("the Ethiopian calendar", () => {
 		);
 		assert.equal(addDays(ethiopianMonth(year, month), date - 1), d);
 	}
+});
+
+test("progress: looking back over part of the history", () => {
+	const daily = { ...keep(1, "day"), entries: ago(1, 2, 3, 10), pauses: [] };
+	const created = addDays(T, -20);
+	assert.equal(habitRecord(daily, created, T).hits, 4);
+	// Today isn't done, so it doesn't count yet: 3 of the 6 days before it.
+	assert.deepEqual(habitRecord(daily, created, T, addDays(T, -6)), {
+		longest: 3,
+		hits: 3,
+		total: 6,
+	});
+	const quit = { ...stop(0, "day", created), entries: ago(2, 15), pauses: [] };
+	const lately = habitRecord(quit, created, T, addDays(T, -9));
+	assert.deepEqual([lately.hits, lately.total], [9, 10]);
+
+	// A Thursday has 2 steps, a Wednesday slips. Another area isn't added in.
+	const steps = stepsByDay(
+		{
+			habits: [
+				{ areaId: "a", kind: "keep", weight: 2, entries: ago(0, 7) },
+				{ areaId: "a", kind: "stop", weight: 1, entries: ago(1) },
+			],
+			wins: [{ areaId: "b", day: T }],
+		},
+		"a",
+	);
+	const from = addDays(T, -13);
+	assert.deepEqual(sumSteps(steps, from, T), { forward: 4, back: 1 });
+	assert.deepEqual(stepsByWeekday(steps, from, T), [0, 0, -0.5, 2, 0, 0, 0]);
+
+	// Every day for 4 weeks but the Sundays.
+	const all = Array.from({ length: 28 }, (_, i) => i + 1);
+	const but = (skip: (n: number) => boolean) => ({
+		...daily,
+		entries: ago(...all.filter((n) => !skip(n))),
+	});
+	const start = addDays(T, -28);
+	const end = addDays(T, -1);
+	assert.equal(
+		weakWeekday(
+			but((n) => n % 7 === 4),
+			start,
+			end,
+		),
+		6,
+	);
+	assert.equal(
+		weakWeekday(
+			but(() => true),
+			start,
+			end,
+		),
+		null,
+	);
+	assert.equal(
+		weakWeekday(
+			but(() => false),
+			start,
+			end,
+		),
+		null,
+	);
 });

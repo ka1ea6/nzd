@@ -1,4 +1,6 @@
 import {
+	addDays,
+	countBetween,
 	countIn,
 	type Day,
 	daysBetween,
@@ -7,8 +9,10 @@ import {
 	type habitRecord,
 	habitStreak,
 	isPaused,
+	periodStart,
 	type Schedule,
 	stepsByDay,
+	weakWeekday,
 } from "@nzd/db/rules";
 import type { Mark } from "@/components/calendar";
 import { bands, dayColors } from "./colors";
@@ -122,6 +126,35 @@ export function describeRecord(
 	return target === 0
 		? `${best} Clean on ${out}.`
 		: `${best} Within the limit in ${out}.`;
+}
+
+const LENGTH = { day: 1, week: 7, month: 30.4, year: 365 };
+
+/** Why a habit falls short, looking back to `from`. Nothing if it's going fine. */
+export function describeWhy(
+	habit: Habit,
+	{ hits, total }: { hits: number; total: number },
+	from: Day,
+	today: Day,
+	dates: Dates,
+) {
+	const { kind, target, period, entries } = habit;
+	if (hits === total) return null;
+	if (kind === "stop" && target === 0) {
+		const last = Object.keys(entries).sort().at(-1);
+		return last ? `Last slip on ${dates.shortDay(last)}` : null;
+	}
+	if (period === "day" && target === 1) {
+		const weak = weakWeekday(habit, from, addDays(today, -1));
+		return weak === null
+			? null
+			: `Missed most on ${dates.weekday(addDays(periodStart(today, "week"), weak))}`;
+	}
+	const periods = (daysBetween(from, today) + 1) / LENGTH[period];
+	// A week says nothing about a month.
+	if (periods < 0.9) return null;
+	const average = countBetween(entries, from, today) / periods;
+	return `About ${Number(average.toFixed(1))} a ${period}, ${kind === "keep" ? "the target is" : "the limit is"} ${target}`;
 }
 
 /** The first day a habit has anything to say about. */
