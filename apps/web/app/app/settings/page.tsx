@@ -1,14 +1,16 @@
 import type { Metadata } from "next";
+import { CalendarSetting } from "@/components/calendar-setting";
 import { ReminderSettings } from "@/components/reminder-settings";
 import { SignOut } from "@/components/sign-out";
 import { HEX, tint } from "@/lib/colors";
-import { getMe } from "@/lib/me";
+import { getDays, getMe } from "@/lib/me";
 import { getQueryClient, HydrateClient, trpc } from "@/lib/trpc/server";
 
 export const metadata: Metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
 	const me = await getMe();
+	const { today } = await getDays();
 	await getQueryClient().fetchQuery(trpc.reminders.get.queryOptions());
 	return (
 		<div className="max-w-lg pt-4 sm:pt-8">
@@ -21,6 +23,10 @@ export default async function SettingsPage() {
 				<HydrateClient>
 					<ReminderSettings />
 				</HydrateClient>
+			</div>
+			<div className="tile mt-4 p-6! sm:p-8!" style={tint(HEX.green)}>
+				<h2 className="mb-5 text-3xl!">Calendar</h2>
+				<CalendarSetting today={today} />
 			</div>
 			<div className="mt-9 flex items-center justify-between gap-4">
 				<p className="wrap-anywhere">

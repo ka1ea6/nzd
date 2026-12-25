@@ -11,6 +11,7 @@ import {
 	doneByDay,
 	due,
 	type Entries,
+	ethiopianMonth,
 	habitRecord,
 	isDay,
 	type Pause,
@@ -19,6 +20,7 @@ import {
 	type Schedule,
 	stepsByDay,
 	habitStreak as streakOf,
+	toEthiopian,
 } from "./rules.ts";
 
 const T = "2026-12-24"; // a Thursday
@@ -279,4 +281,31 @@ test("challenges: what counts, and out of how many", () => {
 		day(5),
 	]);
 	assert.equal(challengeDays(quit, slipped, T).length, 8);
+});
+
+test("the Ethiopian calendar", () => {
+	assert.deepEqual(toEthiopian(T), { year: 2019, month: 4, date: 15 });
+	assert.equal(ethiopianMonth(2019, 1), "2026-09-11");
+	assert.equal(ethiopianMonth(2016, 1), "2023-09-12"); // after a leap year
+	assert.equal(ethiopianMonth(2018, 14), ethiopianMonth(2019, 1));
+
+	// Every day for 60 years, against the engine's own.
+	const intl = new Intl.DateTimeFormat("en-u-ca-ethiopic", {
+		timeZone: "UTC",
+		year: "numeric",
+		month: "numeric",
+		day: "numeric",
+	});
+	for (let d = "2000-01-01"; d < "2060-01-01"; d = addDays(d, 1)) {
+		const parts = intl.formatToParts(new Date(`${d}T00:00:00Z`));
+		const get = (type: string) =>
+			Number(parts.find((p) => p.type === type)?.value);
+		const { year, month, date } = toEthiopian(d);
+		assert.deepEqual(
+			[year, month, date],
+			[get("year"), get("month"), get("day")],
+			d,
+		);
+		assert.equal(addDays(ethiopianMonth(year, month), date - 1), d);
+	}
 });

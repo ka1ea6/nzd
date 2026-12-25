@@ -81,6 +81,27 @@ export function dayIn(timeZone: string | undefined, at = new Date()): Day {
 	return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
+/** The Ethiopian new year's day of year 1. Months have 30 days, then a 13th has 5, or 6 every 4th year. */
+const ETHIOPIAN_START = "0008-08-27";
+
+/** The first day of an Ethiopian month, from 1 to 13. Month 14 is the next year's first. */
+export const ethiopianMonth = (year: number, month: number): Day =>
+	month > 13
+		? ethiopianMonth(year + 1, 1)
+		: addDays(
+				ETHIOPIAN_START,
+				365 * (year - 1) + Math.floor(year / 4) + 30 * (month - 1),
+			);
+
+/** The Ethiopian date a day falls on. */
+export function toEthiopian(day: Day) {
+	const year = Math.floor(
+		(4 * daysBetween(ETHIOPIAN_START, day) + 1463) / 1461,
+	);
+	const n = daysBetween(ethiopianMonth(year, 1), day);
+	return { year, month: Math.floor(n / 30) + 1, date: (n % 30) + 1 };
+}
+
 /** The first day of the period `day` falls in. Weeks start on Monday. */
 export function periodStart(day: Day, period: Period): Day {
 	if (period === "week")

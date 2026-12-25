@@ -1,11 +1,43 @@
-import { type Day, FIRST_DAY, type Period, periodEnd } from "@nzd/db/rules";
+import {
+	addDays,
+	type Day,
+	daysBetween,
+	ethiopianMonth,
+	FIRST_DAY,
+	type Period,
+	periodEnd,
+	periodStart,
+	toEthiopian,
+} from "@nzd/db/rules";
 
 const format = (day: Day, options: Intl.DateTimeFormatOptions) =>
 	new Intl.DateTimeFormat("en-GB", { ...options, timeZone: "UTC" })
 		.format(new Date(`${day}T00:00:00Z`))
 		.replace(",", "");
 
-/** How a calendar writes days and divides a year. Only what's shown: days are stored one way. */
+/** Monday first. */
+const DAYS = ["ሰኞ", "ማክሰኞ", "ረቡዕ", "ሐሙስ", "ዓርብ", "ቅዳሜ", "እሑድ"];
+const MONTHS = [
+	"መስከረም",
+	"ጥቅምት",
+	"ኅዳር",
+	"ታኅሣሥ",
+	"ጥር",
+	"የካቲት",
+	"መጋቢት",
+	"ሚያዝያ",
+	"ግንቦት",
+	"ሰኔ",
+	"ሐምሌ",
+	"ነሐሴ",
+	"ጳጉሜን",
+];
+const dayName = (day: Day) =>
+	DAYS[daysBetween(periodStart(day, "week"), day)] ?? "";
+const month = (day: Day) => MONTHS[toEthiopian(day).month - 1] ?? "";
+const monthDay = (day: Day) => `${month(day)} ${toEthiopian(day).date}`;
+
+/** How a calendar writes days and divides a year. The Ethiopian one is in Amharic. Only what's shown: days are stored one way. */
 export type Dates = {
 	weekday: (day: Day) => string;
 	/** "Thursday 24 December" */
@@ -36,6 +68,20 @@ export const CALENDARS = {
 				return { from, to: periodEnd(from, "month") };
 			}),
 		yearStart: (year) => `${year}-01-01`,
+	},
+	ethiopian: {
+		weekday: dayName,
+		longDay: (day) => `${dayName(day)} ${monthDay(day)}`,
+		shortDay: monthDay,
+		monthTitle: month,
+		date: (day) => toEthiopian(day).date,
+		year: (day) => toEthiopian(day).year,
+		months: (year) =>
+			MONTHS.map((_, i) => ({
+				from: ethiopianMonth(year, i + 1),
+				to: addDays(ethiopianMonth(year, i + 2), -1),
+			})),
+		yearStart: (year) => ethiopianMonth(year, 1),
 	},
 } satisfies Record<string, Dates>;
 export type Calendar = keyof typeof CALENDARS;
