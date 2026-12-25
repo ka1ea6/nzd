@@ -7,4 +7,5 @@ backups
 **/.turbo
 **/node_modules
 **/.env
+apps/api/uploads
 **/.env.local

@@ -2,10 +2,12 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { schema as s } from "@nzd/db";
-import { addDays, dayIn } from "@nzd/db/rules";
-import { inArray } from "drizzle-orm";
+import { addDays, dayIn, MAX_PICTURE } from "@nzd/db/rules";
+import { eq, inArray, sql } from "drizzle-orm";
+import express from "express";
 import { auth } from "./auth.ts";
 import { db } from "./db.ts";
+import { pictures, sweepPictures } from "./pictures.ts";
 import { isPushEndpoint, remindZeroDays } from "./push.ts";
 import { createCallerFactory } from "./trpc/init.ts";
 import { appRouter } from "./trpc/router.ts";
@@ -30,6 +32,7 @@ const caller = (id: string | null, on = db) =>
 	});
 type Caller = ReturnType<typeof caller>;
 const ids: string[] = [];
+const cookies: string[] = [];
 let kal: Caller;
 let eve: Caller;
 
@@ -65,6 +68,12 @@ before(async () => {
 			email: "chosen@example.com", // ignored
 		});
 		assert.equal(res.status, 200, await res.clone().text());
+		cookies.push(
+			res.headers
+				.getSetCookie()
+				.map((c) => c.split(";")[0])
+				.join("; "),
+		);
 		const { user } = (await res.json()) as {
 			user: { id: string; email: string };
 		};
@@ -391,9 +400,72 @@ test("challenges: who can see one, join it, and what it shows", async () => {
 		[read.id, read.id, walk.id],
 	);
 
-	// Taken out: they can't see it, and keep their habit.
+	// Notes and pictures: from people in it, for whoever can see it.
+	const server = express().use("/", pictures).listen(0);
+	const { port } = server.address() as { port: number };
+	const http = `http://localhost:${port}/`;
+	const send = (cookie = "", body = "\xff\xd8\xff\xe0", type = "image/jpeg") =>
+		fetch(http, {
+			method: "POST",
+			headers: { cookie, "content-type": type },
+			body: Buffer.from(body, "latin1"),
+		});
+	const upload = async (cookie?: string) => {
+		const res = await send(cookie);
+		assert.equal(res.status, 201);
+		return ((await res.json()) as { id: string }).id;
+	};
+	const see = async (picture: string, cookie = "") =>
+		(await fetch(http + picture, { headers: { cookie } })).status;
+	const [kalCookie, eveCookie] = cookies;
+	assert.equal((await send()).status, 401);
+	assert.equal((await send(eveCookie, "<svg>")).status, 415);
+	assert.equal((await send(eveCookie, "<svg>", "image/svg+xml")).status, 415);
+	assert.equal(
+		(await send(eveCookie, "\xff".repeat(MAX_PICTURE + 1))).status,
+		413,
+	);
+	const shot = await upload(eveCookie);
+	assert.equal(await see(shot, eveCookie), 404); // not shared yet
+	const post = { ...at, note: "", pictures: [] as string[] };
+	for (const wrong of [
+		{ note: " " },
+		{ note: "x", today: addDays(today, -3) },
+		{ pictures: [await upload(kalCookie)] },
+	])
+		await assert.rejects(eve.challenges.post({ ...post, ...wrong }), bad);
+	await eve.challenges.post({ ...post, note: " Ten minutes " });
+	await eve.challenges.post({ ...post, pictures: [shot] });
+	await assert.rejects(eve.challenges.post({ ...post, pictures: [shot] }), bad);
+	const { posts } = await kal.challenges.get(at);
+	assert.deepEqual(
+		posts.map((p) => [p.username, p.isMe, p.day, p.note, p.pictures]),
+		[
+			[names.eve, false, today, "", [shot]],
+			[names.eve, false, today, "Ten minutes", []],
+		],
+	);
+	assert.equal(await see(shot, kalCookie), 200);
+	assert.equal(await see(shot), 404);
+	assert.equal(await see("nonsense", kalCookie), 404);
+	// Whoever made the challenge can take one down, and so can its author.
+	await kal.challenges.removePost({ id: posts[1]?.id ?? "" });
+	await kal.challenges.post({ ...post, note: "Mine" });
+	const mine = (await kal.challenges.get(at)).posts.find((p) => p.isMe);
+	await assert.rejects(eve.challenges.removePost({ id: mine?.id ?? "" }), no);
+
+	// Taken out: they can't see it, and keep their habit. What they posted goes.
 	await kal.challenges.removePerson({ id, username: names.eve });
 	await assert.rejects(eve.challenges.get(at), no);
+	assert.equal(await see(shot, kalCookie), 404);
+	// Its file goes a day later.
+	await db
+		.update(s.picture)
+		.set({ createdAt: sql`now() - interval '2 days'` })
+		.where(inArray(s.picture.userId, ids));
+	await sweepPictures(db);
+	assert.equal(await db.$count(s.picture, eq(s.picture.id, shot)), 0);
+	server.close();
 	assert.equal((await habit(eve, week.name)).archived, false);
 	await eve.habits.mark({ id: walk.id, day: today, count: 0 });
 

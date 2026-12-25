@@ -9,7 +9,7 @@ import {
 	MAX_DURATION,
 } from "@nzd/db/rules";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
-import { CheckIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -24,7 +24,8 @@ import {
 import { kinds } from "@/components/habit-form";
 import { HabitControl } from "@/components/habit-row";
 import { People } from "@/components/people";
-import { Sheet } from "@/components/reveal";
+import { NewPost } from "@/components/posts";
+import { Ask, AskButton, Sheet } from "@/components/reveal";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { HEX, paint, tint } from "@/lib/colors";
@@ -259,10 +260,14 @@ export function JoinForm({
 
 /** Says you did it today, or slipped. It goes on the habit you track the challenge with. */
 export function LogChallenge({
+	id,
+	open,
 	habitId,
 	name,
 	today,
 }: {
+	id: string;
+	open: boolean;
 	habitId: string;
 	name: string;
 	today: Day;
@@ -312,6 +317,11 @@ export function LogChallenge({
 				<p className="wrap-anywhere mt-3 text-sm">
 					It goes on your habit {habit.name}.
 				</p>
+			)}
+			{(isStop || count > 0) && (
+				<div className="mt-4">
+					<NewPost id={id} open={open} today={today} />
+				</div>
 			)}
 		</div>
 	);
@@ -370,6 +380,11 @@ export function MyChallenges({
 									<HabitControl habit={habit} day={today} name={c.name} />
 								)}
 							</div>
+							{started && c.kind === "keep" && habit?.entries[today] && (
+								<div className="mt-2.5 mb-1">
+									<NewPost id={c.id} open={c.open} today={today} size="sm" />
+								</div>
+							)}
 						</li>
 					);
 				})}
@@ -389,16 +404,77 @@ export function LeaveChallenge({ id }: { id: string }) {
 		}),
 	);
 	return (
-		<Button
-			variant="link"
+		<AskButton
+			label="Leave this challenge"
+			title="Leave this challenge?"
+			action="Leave"
 			disabled={leave.isPending}
-			onClick={() =>
-				window.confirm("Leave this challenge? Your habit stays.") &&
-				leave.mutate({ id })
-			}
+			onConfirm={() => leave.mutate({ id })}
 		>
-			Leave this challenge
-		</Button>
+			Your habit stays, but your notes and pictures here are deleted.
+		</AskButton>
+	);
+}
+
+/** Picks someone from a list, then asks. */
+function TakeOut({
+	members,
+	disabled,
+	onTakeOut,
+}: {
+	members: string[];
+	disabled: boolean;
+	onTakeOut: (username: string) => void;
+}) {
+	const [open, setOpen] = useState(false);
+	const [who, setWho] = useState<string>();
+	return (
+		<>
+			<Button
+				variant="link"
+				disabled={disabled}
+				onClick={() => {
+					setWho(undefined);
+					setOpen(true);
+				}}
+			>
+				Take someone out
+			</Button>
+			<Sheet
+				open={open}
+				onOpenChange={setOpen}
+				title={who ? `Take ${who} out?` : "Take someone out"}
+			>
+				{who ? (
+					<Ask
+						action="Take out"
+						onCancel={() => setWho(undefined)}
+						onConfirm={() => {
+							setOpen(false);
+							onTakeOut(who);
+						}}
+					>
+						They keep their habit, but their notes and pictures here are
+						deleted.
+					</Ask>
+				) : (
+					<ul className="grid gap-2">
+						{members.map((name) => (
+							<li key={name}>
+								<button
+									type="button"
+									onClick={() => setWho(name)}
+									className="flex min-h-12 w-full items-center justify-between gap-4 rounded-lg bg-(--control) px-4 text-left font-semibold"
+								>
+									<span className="wrap-anywhere">{name}</span>
+									<ChevronRightIcon className="size-5 shrink-0" />
+								</button>
+							</li>
+						))}
+					</ul>
+				)}
+			</Sheet>
+		</>
 	);
 }
 
@@ -445,33 +521,21 @@ export function ManageChallenge({
 			)}
 			<div className="flex flex-wrap items-center gap-x-6 gap-y-3">
 				{members.length > 0 && (
-					<select
-						aria-label="Take someone out"
-						className={selectClass}
-						value=""
+					<TakeOut
+						members={members}
 						disabled={drop.isPending}
-						onChange={({ target: { value: username } }) =>
-							window.confirm(`Take ${username} out? They keep their habit.`) &&
-							drop.mutate({ id, username })
-						}
-					>
-						<option value="">Take someone out</option>
-						{members.map((name) => (
-							<option key={name}>{name}</option>
-						))}
-					</select>
+						onTakeOut={(username) => drop.mutate({ id, username })}
+					/>
 				)}
-				<Button
-					variant="link"
+				<AskButton
+					label="Delete this challenge"
+					title="Delete this challenge?"
+					action="Delete"
 					disabled={remove.isPending}
-					onClick={() =>
-						window.confirm(
-							"Delete this challenge for everyone? Their habits stay.",
-						) && remove.mutate({ id })
-					}
+					onConfirm={() => remove.mutate({ id })}
 				>
-					Delete this challenge
-				</Button>
+					It goes for everyone, with its notes and pictures. Their habits stay.
+				</AskButton>
 			</div>
 		</section>
 	);

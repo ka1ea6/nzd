@@ -64,7 +64,10 @@ Something to do or avoid together for 1 to 366 days, either invite only or open 
 
 - Joining makes a habit in the person's own tracker, or uses one they already have. Their score is worked out from what they log there, so nothing is ticked twice.
 - The score is days that count: a day that hit the target, up to N days a week, or a clean day once it's over. Weeks run from the challenge's first day. Equal scores share a place.
-- Others see usernames and which days counted, never the amounts, notes or anything outside the dates.
+- Others see usernames and which days counted, never the amounts, the notes on slips or anything outside the dates.
+- Whoever's in it can add notes with up to 4 pictures while it runs, for everyone who can see the challenge. That's anyone at all when it's open. They go when the person leaves, and whoever made the challenge can take any of them down.
+- Pictures (`apps/api/src/pictures.ts`) upload as soon as they're picked. The browser first redraws each one as a JPEG of at most 2 MB, which also drops where it was taken. `/api/pictures/<id>` checks who's asking.
+- With the four `R2_` variables set, pictures go to a private Cloudflare R2 bucket and the API sends them back. Without them they go to `apps/api/uploads`, a volume on the VPS. Ones already there keep being served from it. A picture that was never shared, or whose note is gone, is deleted after a day.
 - It runs on honesty: past days can be filled in, as everywhere else in the app.
 - Leaving, or deleting the challenge, keeps everyone's habit and history.
 
@@ -94,9 +97,10 @@ Once, before the first push:
    - Variables: `VPS_HOST`, `VPS_PORT` (22 if unset), `VPS_USER`, `DEPLOY_PATH` (a folder of its own, such as `/srv/nzd`: the deploy deletes anything in it that isn't in the repo), `WEB_DOMAIN`.
    - Secrets for the VPS: `VPS_SSH_PRIVATE_KEY`, `VPS_KNOWN_HOSTS`, `VPS_PASSWORD`.
    - Secrets for the app, new ones rather than those in `apps/api/.env`: `POSTGRES_PASSWORD` and `BETTER_AUTH_SECRET` (`openssl rand -base64 32` for each), `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` (`bun run --cwd apps/api push:keys`).
+   - Optional, for pictures: a private R2 bucket and an API token with Object Read & Write on that bucket only. Variables `R2_ACCOUNT_ID` and `R2_BUCKET`, secrets `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.
 
-Keep those four. Postgres only reads its password the first time it starts, a new auth secret logs everyone out, and new push keys end everyone's reminders.
+Keep the first four app secrets. Postgres only reads its password the first time it starts, a new auth secret logs everyone out, and new push keys end everyone's reminders.
 
 **Rolling back:** on the VPS, `docker tag nzd-api:<old-sha> nzd-api:latest`, the same for `nzd-web`, then `docker compose --env-file .env.production -f compose.production.yml up -d --no-deps api web`. That doesn't undo a migration.
 
-**Backups:** each deploy saves the database first, to `backups/pre-<sha>.sql.gz` on the VPS, and keeps the last 7. Nothing is saved between deploys or copied off the VPS.
+**Backups:** each deploy saves the database first, to `backups/pre-<sha>.sql.gz` on the VPS, and keeps the last 7. Nothing is saved between deploys or copied off the VPS. Pictures aren't in it.

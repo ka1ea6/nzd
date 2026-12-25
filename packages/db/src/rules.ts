@@ -10,6 +10,11 @@ export type Kind = (typeof KINDS)[number];
 export const PERIODS = ["day", "week", "month", "year"] as const;
 export type Period = (typeof PERIODS)[number];
 
+/** The most a picture can weigh, in bytes. The web app shrinks them to fit. */
+export const MAX_PICTURE = 2_000_000;
+/** How many go with one note. */
+export const MAX_PICTURES = 4;
+
 /** An area's colour, in the order new areas get them. The web app decides what each looks like. */
 export const COLORS = [
 	"green",

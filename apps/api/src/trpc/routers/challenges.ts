@@ -6,6 +6,7 @@ import {
 	type Entries,
 	KINDS,
 	MAX_DURATION,
+	MAX_PICTURES,
 	MAX_TARGET,
 } from "@nzd/db/rules";
 import { TRPCError } from "@trpc/server";
@@ -18,6 +19,7 @@ import {
 	exists,
 	gte,
 	inArray,
+	isNull,
 	or,
 	sql,
 } from "drizzle-orm";
@@ -89,6 +91,21 @@ async function ownChallenge(db: Db, id: string, me: string) {
 	const { challenge, isMine } = await visible(db, id, me);
 	if (!isMine) throw notFound();
 	return challenge;
+}
+
+/** Throws unless this person may see the picture. One that hasn't been shared yet is nobody's to see. */
+export async function assertPicture(
+	db: Db,
+	id: string,
+	me: string | undefined,
+) {
+	const [found] = await db
+		.select({ challengeId: s.challengePost.challengeId })
+		.from(s.picture)
+		.innerJoin(s.challengePost, eq(s.challengePost.id, s.picture.postId))
+		.where(eq(s.picture.id, id));
+	if (!found) throw notFound();
+	await visible(db, found.challengeId, me);
 }
 
 /** Ends someone's part in it, invite included. */
@@ -168,7 +185,8 @@ export const challengesRouter = router({
 			const { challenge, isMine, joined } = await visible(ctx.db, id, me);
 			const { userId: creatorId, createdAt: _, ...about } = challenge;
 			const m = s.challengeMember;
-			const [creator, members, invites] = await Promise.all([
+			const p = s.challengePost;
+			const [creator, members, invites, posts] = await Promise.all([
 				ctx.db
 					.select({ name: s.user.name })
 					.from(s.user)
@@ -193,6 +211,22 @@ export const challengesRouter = router({
 							.where(eq(s.challengeInvite.challengeId, id))
 							.orderBy(asc(s.challengeInvite.createdAt))
 					: [],
+				ctx.db
+					.select({
+						id: p.id,
+						username: s.user.name,
+						isMe: sql<boolean>`${p.userId} = ${me ?? ""}`,
+						day: p.day,
+						note: p.note,
+						pictures: sql<
+							string[]
+						>`array(select ${s.picture.id} from ${s.picture} where ${s.picture.postId} = ${p.id} order by ${s.picture.createdAt})`,
+					})
+					.from(p)
+					.innerJoin(s.user, eq(s.user.id, p.userId))
+					.where(eq(p.challengeId, id))
+					.orderBy(desc(p.createdAt))
+					.limit(60), // ponytail: only the latest, add paging if people miss the rest
 			]);
 			const e = s.habitEntry;
 			const entries = new Map<string, Entries>();
@@ -234,6 +268,8 @@ export const challengesRouter = router({
 						),
 					}))
 					.sort((a, b) => b.days.length - a.days.length),
+				/** Notes and pictures, the newest first. */
+				posts,
 				/** Asked but not in yet. Only the person who made it sees this. */
 				invited: invites
 					.filter((invite) => !inIt.has(invite.userId))
@@ -306,6 +342,81 @@ export const challengesRouter = router({
 		.mutation(async ({ ctx, input }) => {
 			const me = ctx.session.user.id;
 			await drop(ctx.db, input.id, me);
+		}),
+
+	/** A note, pictures or both, for everyone who can see the challenge. */
+	post: protectedProcedure
+		.input(
+			z.object({
+				id: z.uuid(),
+				today: pastDay,
+				note: z.string().trim().max(500),
+				/** Uploaded already, see pictures.ts. */
+				pictures: z.array(z.uuid()).max(MAX_PICTURES),
+			}),
+		)
+		.mutation(async ({ ctx, input: { id, today, note, pictures } }) => {
+			const me = ctx.session.user.id;
+			const { challenge, joined } = await visible(ctx.db, id, me);
+			if (!joined) throw refuse("Join the challenge first.");
+			if (today < challenge.startsOn || today > challenge.endsOn)
+				throw refuse("This challenge isn’t running.");
+			if (!note && !pictures.length)
+				throw refuse("Add a note or a picture first.");
+			const p = s.challengePost;
+			const recent = await ctx.db.$count(
+				p,
+				and(eq(p.userId, me), gte(p.createdAt, sql`now() - interval '1 day'`)),
+			);
+			if (recent >= 20) throw refuse("That’s 20 in a day. Add more tomorrow.");
+			await ctx.db.transaction(async (tx) => {
+				const [added] = await tx
+					.insert(p)
+					.values({ challengeId: id, userId: me, day: today, note })
+					.returning({ id: p.id });
+				if (!added) throw notFound();
+				if (!pictures.length) return;
+				const used = await tx
+					.update(s.picture)
+					.set({ postId: added.id })
+					.where(
+						and(
+							inArray(s.picture.id, pictures),
+							eq(s.picture.userId, me),
+							isNull(s.picture.postId),
+						),
+					)
+					.returning({ id: s.picture.id });
+				if (used.length !== new Set(pictures).size)
+					throw refuse("A picture is missing. Add it again.");
+			});
+		}),
+
+	/** Your own, or anyone's in a challenge you made. */
+	removePost: protectedProcedure
+		.input(z.object({ id: z.uuid() }))
+		.mutation(async ({ ctx, input }) => {
+			const me = ctx.session.user.id;
+			const p = s.challengePost;
+			const gone = await ctx.db
+				.delete(p)
+				.where(
+					and(
+						eq(p.id, input.id),
+						or(
+							eq(p.userId, me),
+							inArray(
+								p.challengeId,
+								ctx.db
+									.select({ id: s.challenge.id })
+									.from(s.challenge)
+									.where(eq(s.challenge.userId, me)),
+							),
+						),
+					),
+				)
+				.returning({ id: p.id });
+			if (!gone.length) throw notFound();
 		}),
 
 	invite: protectedProcedure

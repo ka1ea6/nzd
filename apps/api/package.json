@@ -16,6 +16,7 @@
 	"dependencies": {
 		"@nzd/db": "workspace:*",
 		"@trpc/server": "catalog:",
+		"aws4fetch": "1.0.20",
 		"better-auth": "catalog:",
 		"cors": "2.8.6",
 		"drizzle-orm": "catalog:",

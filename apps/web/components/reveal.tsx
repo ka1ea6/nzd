@@ -1,7 +1,8 @@
 "use client";
 
 import { Drawer } from "@base-ui/react/drawer";
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
@@ -97,5 +98,77 @@ export function Sheet({
 				{children}
 			</DialogContent>
 		</Dialog>
+	);
+}
+
+/** What a panel asks before something that can't be undone. */
+export function Ask({
+	action,
+	onCancel,
+	onConfirm,
+	children,
+}: {
+	action: string;
+	onCancel: () => void;
+	onConfirm: () => void;
+	children: React.ReactNode;
+}) {
+	return (
+		<div>
+			<p className="wrap-anywhere text-lg leading-snug">{children}</p>
+			<div className="mt-6 grid grid-cols-2 gap-2.5">
+				<Button variant="outline" onClick={onCancel}>
+					Cancel
+				</Button>
+				<Button onClick={onConfirm}>{action}</Button>
+			</div>
+		</div>
+	);
+}
+
+/** A quiet button that asks first, in a panel of its own. */
+export function AskButton({
+	label,
+	title,
+	action,
+	disabled,
+	className,
+	onConfirm,
+	children,
+}: {
+	label: string;
+	title: string;
+	action: string;
+	disabled?: boolean;
+	className?: string;
+	onConfirm: () => void;
+	/** What happens if they go ahead. */
+	children: React.ReactNode;
+}) {
+	const [open, setOpen] = useState(false);
+	const close = () => setOpen(false);
+	return (
+		<>
+			<Button
+				variant="link"
+				className={className}
+				disabled={disabled}
+				onClick={() => setOpen(true)}
+			>
+				{label}
+			</Button>
+			<Sheet open={open} onOpenChange={setOpen} title={title}>
+				<Ask
+					action={action}
+					onCancel={close}
+					onConfirm={() => {
+						close();
+						onConfirm();
+					}}
+				>
+					{children}
+				</Ask>
+			</Sheet>
+		</>
 	);
 }

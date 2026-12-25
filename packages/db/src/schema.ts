@@ -3,6 +3,7 @@ import {
 	boolean,
 	check,
 	date,
+	foreignKey,
 	index,
 	integer,
 	pgEnum,
@@ -210,6 +211,47 @@ export const challengeMember = pgTable(
 		primaryKey({ columns: [t.challengeId, t.userId] }),
 		index("challenge_member_user_idx").on(t.userId),
 		index("challenge_member_habit_idx").on(t.habitId),
+	],
+);
+
+/** A note, pictures or both, from someone taking part. It goes when they leave. */
+export const challengePost = pgTable(
+	"challenge_post",
+	{
+		id: id(),
+		challengeId: uuid().notNull(),
+		userId: text().notNull(),
+		day: date().notNull(),
+		/** Empty when there are only pictures. */
+		note: text().notNull(),
+		createdAt: createdAt(),
+	},
+	(t) => [
+		foreignKey({
+			name: "challenge_post_member_fk",
+			columns: [t.challengeId, t.userId],
+			foreignColumns: [challengeMember.challengeId, challengeMember.userId],
+		}).onDelete("cascade"),
+		index("challenge_post_challenge_idx").on(t.challengeId, t.createdAt),
+		index("challenge_post_user_idx").on(t.userId, t.createdAt),
+	],
+);
+
+/**
+ * A file in the picture store, named after its id. It's uploaded before the note is shared, and
+ * outlives it: a row with no post is what tells the API to delete the file.
+ */
+export const picture = pgTable(
+	"picture",
+	{
+		id: id(),
+		userId: text().references(() => user.id, { onDelete: "set null" }),
+		postId: uuid().references(() => challengePost.id, { onDelete: "set null" }),
+		createdAt: createdAt(),
+	},
+	(t) => [
+		index("picture_post_idx").on(t.postId),
+		index("picture_user_idx").on(t.userId, t.createdAt),
 	],
 );
 

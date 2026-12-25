@@ -15,6 +15,8 @@ WORKDIR /app
 COPY --from=deps /app ./
 COPY packages/db ./packages/db
 COPY apps/api ./apps/api
+# A new volume mounted here takes this owner.
+RUN mkdir -p apps/api/uploads && chown node:node apps/api/uploads
 USER node
 WORKDIR /app/apps/api
 ENV NODE_ENV=production PORT=4100

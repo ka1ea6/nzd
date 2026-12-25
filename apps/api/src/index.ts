@@ -8,6 +8,7 @@ import helmet from "helmet";
 import { auth } from "./auth.ts";
 import { db } from "./db.ts";
 import { env } from "./env.ts";
+import { pictures, sweepPictures } from "./pictures.ts";
 import { watchZeroDays } from "./push.ts";
 import { createContext } from "./trpc/init.ts";
 import { appRouter } from "./trpc/router.ts";
@@ -41,6 +42,7 @@ app.use((req, res, next) => {
 
 // Better Auth reads the raw body itself, so it is mounted before express.json().
 app.all("/api/auth/*splat", toNodeHandler(auth));
+app.use("/api/pictures", pictures);
 app.use(express.json({ limit: "100kb" }));
 
 app.use(
@@ -69,6 +71,10 @@ const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
 app.use(errorHandler);
 
 if (env.VAPID_PUBLIC_KEY) watchZeroDays(db);
+setInterval(
+	() => sweepPictures(db).catch((error) => console.error("Sweep:", error)),
+	60 * 60_000,
+).unref();
 
 const server = app.listen(env.PORT, () =>
 	console.log(`API listening on http://localhost:${env.PORT}`),

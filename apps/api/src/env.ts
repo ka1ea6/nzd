@@ -29,10 +29,27 @@ const parsed = z
 		// Signs the evening reminder. Without the pair, the app says reminders aren't set up.
 		VAPID_PUBLIC_KEY: optional,
 		VAPID_PRIVATE_KEY: optional,
+		// A private Cloudflare R2 bucket for pictures. Without all four they go to apps/api/uploads.
+		R2_ACCOUNT_ID: optional,
+		R2_ACCESS_KEY_ID: optional,
+		R2_SECRET_ACCESS_KEY: optional,
+		R2_BUCKET: optional,
 	})
 	.refine(
 		(e) => !e.VAPID_PUBLIC_KEY === !e.VAPID_PRIVATE_KEY,
 		"Set VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY together, or neither",
+	)
+	.refine(
+		(e) =>
+			new Set(
+				[
+					e.R2_ACCOUNT_ID,
+					e.R2_ACCESS_KEY_ID,
+					e.R2_SECRET_ACCESS_KEY,
+					e.R2_BUCKET,
+				].map(Boolean),
+			).size === 1,
+		"Set all four R2_ variables, or none",
 	)
 	.safeParse(process.env);
 

@@ -10,6 +10,7 @@ import {
 } from "@/components/challenges";
 import { LocalDay } from "@/components/local-day";
 import { CopyLink } from "@/components/people";
+import { Posts } from "@/components/posts";
 import { buttonVariants } from "@/components/ui/button";
 import { paint, tint } from "@/lib/colors";
 import {
@@ -76,6 +77,8 @@ export default async function ChallengePage({
 				{canLog && challenge.habitId && (
 					<HydrateClient>
 						<LogChallenge
+							id={id}
+							open={open}
 							habitId={challenge.habitId}
 							name={name}
 							today={today}
@@ -110,6 +113,10 @@ export default async function ChallengePage({
 			</section>
 
 			<Leaderboard challenge={challenge} today={today} />
+
+			{challenge.posts.length > 0 && (
+				<Posts posts={challenge.posts} isMine={isMine} />
+			)}
 
 			{isMine && (
 				<ManageChallenge
