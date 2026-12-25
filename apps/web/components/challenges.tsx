@@ -4,6 +4,7 @@ import { addDays, type Day, type Kind, MAX_DURATION } from "@nzd/db/rules";
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { DateField } from "@/components/date-field";
 import {
 	Cards,
 	ColorField,
@@ -16,6 +17,7 @@ import { People } from "@/components/people";
 import { Sheet } from "@/components/reveal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { HEX } from "@/lib/colors";
 import { useDates } from "@/lib/dates";
 import { useTRPC } from "@/lib/trpc/client";
 import { showError } from "@/lib/use-track";
@@ -121,13 +123,11 @@ function ChallengeForm({ today }: { today: Day }) {
 				)}
 			</fieldset>
 			<div className="grid gap-1.5">
-				<label htmlFor="challenge-start">First day</label>
-				<Input
-					id="challenge-start"
-					type="date"
+				<DateField
+					label="First day"
 					value={startsOn}
-					onChange={(event) => setStartsOn(event.target.value)}
-					required
+					onChange={setStartsOn}
+					today={today}
 					min={today}
 					max={addDays(today, 365)}
 				/>
@@ -149,12 +149,12 @@ function ChallengeForm({ today }: { today: Day }) {
 					{
 						value: "anyone",
 						label: "Anyone",
-						hint: "It’s public, names and scores too",
+						color: HEX.blue,
 					},
 					{
 						value: "invited",
 						label: "People I invite",
-						hint: "Nobody else can see it",
+						color: HEX.pink,
 					},
 				]}
 			/>

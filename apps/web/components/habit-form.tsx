@@ -1,6 +1,5 @@
 import {
 	type Day,
-	FIRST_DAY,
 	type Kind,
 	MAX_WEIGHT,
 	PERIODS,
@@ -8,6 +7,7 @@ import {
 } from "@nzd/db/rules";
 import { useState } from "react";
 import { toast } from "sonner";
+import { DateField } from "@/components/date-field";
 import { Cards, HowOften, Pills, selectClass } from "@/components/fields";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -145,20 +145,13 @@ export function HabitForm({
 			)}
 
 			{kind === "stop" && !rescheduled && (
-				<div className="grid gap-1.5">
-					<label htmlFor="habit-since">
-						{target === 0 ? "Clean since" : "Counting from"}
-					</label>
-					<Input
-						id="habit-since"
-						type="date"
-						value={since}
-						onChange={(event) => setSince(event.target.value)}
-						required
-						min={FIRST_DAY}
-						max={today}
-					/>
-				</div>
+				<DateField
+					label={target === 0 ? "Clean since" : "Counting from"}
+					value={since}
+					onChange={setSince}
+					today={today}
+					max={today}
+				/>
 			)}
 
 			{habit && areas.length > 0 && (

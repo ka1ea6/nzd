@@ -1,7 +1,7 @@
 import type { Day } from "@nzd/db/rules";
 import { useState } from "react";
+import { DateField } from "@/components/date-field";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { useTrack } from "@/lib/use-track";
 
 export function PauseForm({
@@ -31,28 +31,26 @@ export function PauseForm({
 				Paused days can’t break the streak. You can still tick the habit on
 				them.
 			</p>
+			<DateField
+				label="First day"
+				value={from}
+				onChange={(day) => {
+					setFrom(day);
+					if (day > until) setUntil("");
+				}}
+				today={today}
+			/>
 			<div className="grid gap-1.5">
-				<label htmlFor="pause-from">First day</label>
-				<Input
-					id="pause-from"
-					type="date"
-					value={from}
-					onChange={(event) => setFrom(event.target.value)}
-					required
-				/>
-			</div>
-			<div className="grid gap-1.5">
-				<label htmlFor="pause-until">Last day</label>
-				<Input
-					id="pause-until"
-					type="date"
+				<DateField
+					label="Last day"
 					value={until}
+					onChange={setUntil}
+					today={today}
 					min={from}
-					onChange={(event) => setUntil(event.target.value)}
-					aria-describedby="pause-hint"
+					empty="Not sure yet"
 				/>
-				<p id="pause-hint" className="text-muted-foreground text-sm">
-					Leave it empty if you don’t know yet, and resume when you’re back.
+				<p className="text-muted-foreground text-sm">
+					If you don’t know yet, resume when you’re back.
 				</p>
 			</div>
 			<Button type="submit" disabled={pauseHabit.isPending}>
