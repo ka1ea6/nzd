@@ -7,7 +7,11 @@ export const metadata: Metadata = { title: "Today" };
 
 export default async function TodayPage() {
 	const days = await getDays();
-	await getQueryClient().fetchQuery(trpc.tracked.queryOptions());
+	const client = getQueryClient();
+	await Promise.all([
+		client.fetchQuery(trpc.tracked.queryOptions()),
+		client.fetchQuery(trpc.challenges.list.queryOptions({ today: days.today })),
+	]);
 	return (
 		<HydrateClient>
 			<Tracker {...days} day={days.today} />

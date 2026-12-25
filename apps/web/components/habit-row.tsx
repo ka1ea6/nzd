@@ -29,12 +29,23 @@ export const Circle = ({
 	</span>
 );
 
-/** A habit in its area's folder: ticked, counted up, or for one you're cutting down on, logged. */
-export function HabitRow({ habit, day }: { habit: Habit; day: Day }) {
+/** Ticks a habit, counts it up, or for one you're cutting down on, logs it. */
+export function HabitControl({
+	habit,
+	day,
+	name = habit.name,
+	onSaved,
+}: {
+	habit: Habit;
+	day: Day;
+	name?: string;
+	onSaved?: () => void;
+}) {
 	const { mark } = useTrack();
-	const { id, name, target } = habit;
+	const { id, target } = habit;
 	const count = habit.entries[day] ?? 0;
-	const set = (next: number) => mark.mutate({ id, day, count: next });
+	const set = (next: number) =>
+		mark.mutate({ id, day, count: next }, { onSuccess: onSaved });
 
 	const isStop = habit.kind === "stop";
 	const counted = isCounted(habit);
@@ -42,65 +53,91 @@ export function HabitRow({ habit, day }: { habit: Habit; day: Day }) {
 
 	if (!isStop && !counted)
 		return (
-			<li>
-				<button
-					type="button"
-					aria-pressed={done}
-					onClick={() => set(done ? 0 : 1)}
-					className={rowClass}
-				>
-					<span className="wrap-anywhere min-w-0">{name}</span>
-					<Circle filled={done}>{done && <CheckIcon />}</Circle>
-				</button>
-			</li>
+			<button
+				type="button"
+				aria-label={name}
+				aria-pressed={done}
+				onClick={() => set(done ? 0 : 1)}
+				className="-mr-2 grid size-11 shrink-0 place-items-center rounded-full"
+			>
+				<Circle filled={done}>{done && <CheckIcon />}</Circle>
+			</button>
 		);
 
 	// Once is enough for something you don't want to do at all. With a limit, how many matters.
 	const isSlip = isStop && target === 0;
 	const add = isSlip ? "I slipped" : isStop ? "Log one" : "Add one";
+	if (isSlip || (isStop && !count))
+		return (
+			<Button
+				variant={count ? "default" : "outline"}
+				size="sm"
+				aria-label={`${add}: ${name}`}
+				aria-pressed={isSlip ? count > 0 : undefined}
+				onClick={() => set(count ? 0 : 1)}
+			>
+				{count ? "Slipped" : add}
+			</Button>
+		);
+	return (
+		// Pulled out so the circle lines up with the others.
+		<span className="-mr-2 flex shrink-0 items-center">
+			{count > 0 && (
+				<button
+					type="button"
+					aria-label={`Undo one for ${name}`}
+					onClick={() => set(count - 1)}
+					className="grid size-11 place-items-center rounded-full"
+				>
+					<MinusIcon className="size-5" />
+				</button>
+			)}
+			<span className="min-w-6 text-center text-base">
+				{isStop ? count : `${count}/${target}`}
+			</span>
+			<button
+				type="button"
+				aria-label={`${add}: ${name}`}
+				disabled={count >= MAX_COUNT}
+				onClick={() => set(count + 1)}
+				className="grid size-11 place-items-center rounded-full"
+			>
+				<Circle filled={done}>{done ? <CheckIcon /> : <PlusIcon />}</Circle>
+			</button>
+		</span>
+	);
+}
+
+/** A habit in its area's folder. */
+export function HabitRow({ habit, day }: { habit: Habit; day: Day }) {
+	const { mark } = useTrack();
+	const { id, name } = habit;
+	const count = habit.entries[day] ?? 0;
+	const isStop = habit.kind === "stop";
+
+	// A plain tick can be tapped anywhere on the line.
+	if (!isStop && !isCounted(habit))
+		return (
+			<li>
+				<button
+					type="button"
+					aria-pressed={count > 0}
+					onClick={() => mark.mutate({ id, day, count: count ? 0 : 1 })}
+					className={rowClass}
+				>
+					<span className="wrap-anywhere min-w-0">{name}</span>
+					<Circle filled={count > 0}>{count > 0 && <CheckIcon />}</Circle>
+				</button>
+			</li>
+		);
+
 	return (
 		<li className={rowClass}>
 			<div className={cn("min-w-0 flex-1", isStop && count && "pt-3 pb-1.5")}>
 				<span className="wrap-anywhere">{name}</span>
 				{isStop && count > 0 && <SlipNote key={day} habit={habit} day={day} />}
 			</div>
-			{isSlip || (isStop && !count) ? (
-				<Button
-					variant={count ? "default" : "outline"}
-					size="sm"
-					aria-label={`${add}: ${name}`}
-					aria-pressed={isSlip ? count > 0 : undefined}
-					onClick={() => set(count ? 0 : 1)}
-				>
-					{count ? "Slipped" : add}
-				</Button>
-			) : (
-				// Pulled out so the circle lines up with the others.
-				<span className="-mr-2 flex shrink-0 items-center">
-					{count > 0 && (
-						<button
-							type="button"
-							aria-label={`Undo one for ${name}`}
-							onClick={() => set(count - 1)}
-							className="grid size-11 place-items-center rounded-full"
-						>
-							<MinusIcon className="size-5" />
-						</button>
-					)}
-					<span className="min-w-6 text-center text-base">
-						{isStop ? count : `${count}/${target}`}
-					</span>
-					<button
-						type="button"
-						aria-label={`${add}: ${name}`}
-						disabled={count >= MAX_COUNT}
-						onClick={() => set(count + 1)}
-						className="grid size-11 place-items-center rounded-full"
-					>
-						<Circle filled={done}>{done ? <CheckIcon /> : <PlusIcon />}</Circle>
-					</button>
-				</span>
-			)}
+			<HabitControl habit={habit} day={day} />
 		</li>
 	);
 }

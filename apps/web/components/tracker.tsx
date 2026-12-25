@@ -9,7 +9,7 @@ import {
 	type Kind,
 	stepsByDay,
 } from "@nzd/db/rules";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { ChevronRightIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -17,6 +17,7 @@ import { AreaDetails } from "@/components/area-details";
 import { AreaForm } from "@/components/area-form";
 import { Back } from "@/components/back";
 import { Week } from "@/components/calendar";
+import { MyChallenges } from "@/components/challenges";
 import { HabitForm } from "@/components/habit-form";
 import { HabitRow } from "@/components/habit-row";
 import { Sheet } from "@/components/reveal";
@@ -78,6 +79,15 @@ export function Tracker({
 	const trpc = useTRPC();
 	const dates = useDates();
 	const { data } = useSuspenseQuery(trpc.tracked.queryOptions());
+	const isToday = day === today;
+	const { data: all } = useQuery({
+		...trpc.challenges.list.queryOptions({ today }),
+		enabled: isToday,
+	});
+	const challenges = (isToday && all ? all : [])
+		.filter((c) => c.endsOn >= today && (c.joined || c.isMine || c.invited))
+		// The ones that are running first.
+		.sort((a, b) => a.startsOn.localeCompare(b.startsOn));
 	const [panel, setPanel] = useState<Panel>();
 	const [open, setOpen] = useState(false);
 	const show = (next: Panel) => {
@@ -89,7 +99,6 @@ export function Tracker({
 	const count = doneByDay(data)[day] ?? 0;
 	const steps = stepsByDay(data)[day];
 	const run = dayStreaks(new Set(Object.keys(doneByDay(data))), today).current;
-	const isToday = day === today;
 	// Nothing added or logged yet.
 	const isNew =
 		isToday && !data.areas.length && !data.habits.length && !data.wins.length;
@@ -105,7 +114,13 @@ export function Tracker({
 
 	const block = (name: string, area?: Area) => {
 		const areaId = area?.id ?? null;
-		const inside = habits.filter((h) => h.areaId === areaId);
+		const inside = habits.filter(
+			(h) =>
+				h.areaId === areaId &&
+				// One made for a challenge is under Challenges instead.
+				(area ||
+					!challenges.some((c) => c.habitId === h.id && c.startsOn <= today)),
+		);
 		const wins = data.wins.filter((w) => w.day === day && w.areaId === areaId);
 		// Things outside any area only take up room when there are some.
 		if (!area && data.areas.length && !inside.length && !wins.length)
@@ -160,6 +175,10 @@ export function Tracker({
 		);
 	};
 
+	const myChallenges = (
+		<MyChallenges challenges={challenges} habits={data.habits} today={today} />
+	);
+
 	return (
 		<>
 			<div className="grid items-end gap-x-12 gap-y-6 pt-4 pb-7 md:grid-cols-[1fr_25rem] md:pt-8 md:pb-9">
@@ -213,7 +232,8 @@ export function Tracker({
 						{data.areas.map((area) => block(area.name, area))}
 						{block(data.areas.length ? "Everything else" : "What you did")}
 					</div>
-					<div className="mt-7 flex flex-wrap items-center gap-2.5">
+					{isToday && myChallenges}
+					<div className="mt-9 flex flex-wrap items-center gap-2.5">
 						{run > 1 && (
 							<b className="mr-1.5 text-lg max-sm:mb-1 max-sm:w-full">
 								{plural(run, "day")} without a zero
@@ -235,6 +255,7 @@ export function Tracker({
 					</div>
 				</>
 			)}
+			{isNew && challenges.length > 0 && myChallenges}
 
 			<Sheet
 				open={open}

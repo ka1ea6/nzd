@@ -5,6 +5,7 @@ import { Back } from "@/components/back";
 import {
 	JoinForm,
 	LeaveChallenge,
+	LogChallenge,
 	ManageChallenge,
 } from "@/components/challenges";
 import { LocalDay } from "@/components/local-day";
@@ -19,7 +20,12 @@ import {
 } from "@/lib/describe";
 import { plural } from "@/lib/format";
 import { findMe, getDates, getTimeZone } from "@/lib/me";
-import { getQueryClient, orNotFound, trpc } from "@/lib/trpc/server";
+import {
+	getQueryClient,
+	HydrateClient,
+	orNotFound,
+	trpc,
+} from "@/lib/trpc/server";
 import type { Challenge } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -46,6 +52,9 @@ export default async function ChallengePage({
 	const { name, about, color, creator, isMine, joined, open, members } =
 		challenge;
 	const over = today > challenge.endsOn;
+	const canLog = !over && today >= challenge.startsOn;
+	if (joined && canLog)
+		await getQueryClient().fetchQuery(trpc.tracked.queryOptions());
 
 	return (
 		<>
@@ -64,6 +73,15 @@ export default async function ChallengePage({
 						? `Anyone can ${over ? "see it" : "join"}.`
 						: "Only invited people can see it."}
 				</p>
+				{canLog && challenge.habitId && (
+					<HydrateClient>
+						<LogChallenge
+							habitId={challenge.habitId}
+							name={name}
+							today={today}
+						/>
+					</HydrateClient>
+				)}
 				{!over && !joined && (
 					<div className="mt-7">
 						{me ? (

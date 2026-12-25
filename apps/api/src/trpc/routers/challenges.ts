@@ -132,6 +132,8 @@ export const challengesRouter = router({
 					isMine: sql<boolean>`${c.userId} = ${me}`,
 					joined: sql<boolean>`${joined}`,
 					invited: sql<boolean>`${invited}`,
+					/** What you track it with, if you're in. */
+					habitId: s.challengeMember.habitId,
 					people: ctx.db.$count(
 						s.challengeMember,
 						eq(s.challengeMember.challengeId, c.id),
@@ -139,6 +141,13 @@ export const challengesRouter = router({
 				})
 				.from(c)
 				.innerJoin(s.user, eq(s.user.id, c.userId))
+				.leftJoin(
+					s.challengeMember,
+					and(
+						eq(s.challengeMember.challengeId, c.id),
+						eq(s.challengeMember.userId, me),
+					),
+				)
 				.where(
 					or(
 						eq(c.userId, me),
@@ -210,6 +219,8 @@ export const challengesRouter = router({
 				creator: creator[0]?.name ?? "",
 				isMine,
 				joined,
+				/** What you track it with, if you're in. Nobody else's is given away. */
+				habitId: members.find((m) => m.userId === me)?.habitId ?? null,
 				total: challengeTotal(challenge),
 				/** The highest score first; whoever joined earlier goes first on a tie. */
 				members: members

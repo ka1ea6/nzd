@@ -1,7 +1,16 @@
 "use client";
 
-import { addDays, type Day, type Kind, MAX_DURATION } from "@nzd/db/rules";
-import { useMutation } from "@tanstack/react-query";
+import {
+	addDays,
+	challengeDays,
+	type Day,
+	daysBetween,
+	type Kind,
+	MAX_DURATION,
+} from "@nzd/db/rules";
+import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
+import { CheckIcon } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { DateField } from "@/components/date-field";
@@ -13,14 +22,17 @@ import {
 	selectClass,
 } from "@/components/fields";
 import { kinds } from "@/components/habit-form";
+import { HabitControl } from "@/components/habit-row";
 import { People } from "@/components/people";
 import { Sheet } from "@/components/reveal";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { HEX } from "@/lib/colors";
+import { HEX, paint, tint } from "@/lib/colors";
 import { useDates } from "@/lib/dates";
+import { describeWhen, isCounted } from "@/lib/describe";
 import { useTRPC } from "@/lib/trpc/client";
-import { showError } from "@/lib/use-track";
+import type { Challenges, Habit } from "@/lib/types";
+import { showError, useTrack } from "@/lib/use-track";
 
 const LENGTHS = ["7", "14", "30", "90", "Other"] as const;
 
@@ -242,6 +254,127 @@ export function JoinForm({
 				Join
 			</Button>
 		</form>
+	);
+}
+
+/** Says you did it today, or slipped. It goes on the habit you track the challenge with. */
+export function LogChallenge({
+	habitId,
+	name,
+	today,
+}: {
+	habitId: string;
+	name: string;
+	today: Day;
+}) {
+	const trpc = useTRPC();
+	const router = useRouter();
+	const { data } = useSuspenseQuery(trpc.tracked.queryOptions());
+	const { mark } = useTrack();
+	const habit = data.habits.find((h) => h.id === habitId);
+	const count = habit?.entries[today] ?? 0;
+	// The leaderboard comes from the server, so it follows once the tick is saved.
+	const onSuccess = () => router.refresh();
+	const tick = (next: number) =>
+		mark.mutate({ id: habitId, day: today, count: next }, { onSuccess });
+	if (!habit) return null;
+	const isStop = habit.kind === "stop";
+	return (
+		<div className="mt-7">
+			{isStop || isCounted(habit) ? (
+				<div className="flex max-w-xs items-center justify-between gap-4 font-semibold text-lg">
+					{isStop ? (count ? "Logged today" : "Clean so far today") : "Today"}
+					<HabitControl
+						habit={habit}
+						day={today}
+						name={name}
+						onSaved={onSuccess}
+					/>
+				</div>
+			) : (
+				<div className="flex min-h-11 items-center gap-4">
+					{count > 0 ? (
+						<>
+							<span className="flex items-center gap-2 font-semibold text-lg">
+								<CheckIcon className="size-5 stroke-3" />
+								Done today
+							</span>
+							<Button variant="link" onClick={() => tick(0)}>
+								Undo
+							</Button>
+						</>
+					) : (
+						<Button onClick={() => tick(1)}>I did it today</Button>
+					)}
+				</div>
+			)}
+			{habit.name !== name && (
+				<p className="wrap-anywhere mt-3 text-sm">
+					It goes on your habit {habit.name}.
+				</p>
+			)}
+		</div>
+	);
+}
+
+/** The home page's challenges: yours to tick, and the ones you're asked to join. */
+export function MyChallenges({
+	challenges,
+	habits,
+	today,
+}: {
+	challenges: Challenges;
+	habits: Habit[];
+	today: Day;
+}) {
+	const dates = useDates();
+	return (
+		<section className="mt-10">
+			<div className="mb-4 flex items-center justify-between gap-4">
+				<h2>Challenges</h2>
+				<Link
+					href="/app/challenges"
+					className={buttonVariants({ variant: "outline", size: "sm" })}
+				>
+					See all
+				</Link>
+			</div>
+			{!challenges.length && (
+				<p className="text-muted-foreground">You’re not in one yet.</p>
+			)}
+			<ul className="grid gap-2.5 md:grid-cols-2">
+				{challenges.map((c) => {
+					const habit = habits.find((h) => h.id === c.habitId);
+					const started = c.startsOn <= today;
+					const text =
+						habit && started
+							? `Day ${daysBetween(c.startsOn, today) + 1} of ${daysBetween(c.startsOn, c.endsOn) + 1}, ${challengeDays(c, habit, today).length} ${c.kind === "stop" ? "clean" : "done"}`
+							: c.joined
+								? describeWhen(c, today, dates)
+								: c.isMine
+									? "You haven’t joined yet"
+									: `${c.creator} invited you`;
+					return (
+						<li key={c.id} className="tile py-3!" style={tint(paint(c.color))}>
+							<div className="flex items-center justify-between gap-4">
+								<Link
+									href={`/challenges/${c.id}`}
+									className="min-w-0 flex-1 no-underline"
+								>
+									<span className="wrap-anywhere block font-semibold text-lg leading-tight">
+										{c.name}
+									</span>
+									<span className="mt-0.5 block text-sm">{text}</span>
+								</Link>
+								{habit && started && (
+									<HabitControl habit={habit} day={today} name={c.name} />
+								)}
+							</div>
+						</li>
+					);
+				})}
+			</ul>
+		</section>
 	);
 }
 

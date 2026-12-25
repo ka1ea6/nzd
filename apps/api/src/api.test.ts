@@ -385,6 +385,11 @@ test("challenges: who can see one, join it, and what it shows", async () => {
 	assert.deepEqual(board.invited, []);
 	assert.deepEqual((await eve.challenges.get(at)).invited, []);
 	assert.equal((await listed(kal))?.people, 2);
+	// Each is only told their own habit.
+	assert.deepEqual(
+		[board.habitId, (await listed(kal))?.habitId, (await listed(eve))?.habitId],
+		[read.id, read.id, walk.id],
+	);
 
 	// Taken out: they can't see it, and keep their habit.
 	await kal.challenges.removePerson({ id, username: names.eve });
@@ -395,6 +400,7 @@ test("challenges: who can see one, join it, and what it shows", async () => {
 	const open = await kal.challenges.create({ ...week, open: true });
 	const seen = await nobody.challenges.get({ id: open.id, today });
 	assert.equal(seen.creator, names.kal);
+	assert.equal(seen.habitId, null);
 	const over = await kal.challenges.create({
 		...week,
 		open: true,
