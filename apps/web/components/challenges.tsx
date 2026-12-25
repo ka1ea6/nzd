@@ -1,16 +1,16 @@
 "use client";
 
-import {
-	addDays,
-	type Day,
-	type Kind,
-	MAX_DURATION,
-	MAX_TARGET,
-} from "@nzd/db/rules";
+import { addDays, type Day, type Kind, MAX_DURATION } from "@nzd/db/rules";
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Cards, ColorField, Pills, selectClass } from "@/components/fields";
+import {
+	Cards,
+	ColorField,
+	HowOften,
+	Pills,
+	selectClass,
+} from "@/components/fields";
 import { kinds } from "@/components/habit-form";
 import { People } from "@/components/people";
 import { Sheet } from "@/components/reveal";
@@ -29,8 +29,8 @@ function ChallengeForm({ today }: { today: Day }) {
 	const [name, setName] = useState("");
 	const [about, setAbout] = useState("");
 	const [kind, setKind] = useState<Kind>("keep");
-	const [often, setOften] = useState<"simple" | "day" | "week">("simple");
-	const [times, setTimes] = useState("3");
+	const [period, setPeriod] = useState<"day" | "week">("day");
+	const [times, setTimes] = useState("1");
 	const [startsOn, setStartsOn] = useState(today);
 	const [length, setLength] = useState<(typeof LENGTHS)[number]>("30");
 	const [other, setOther] = useState("60");
@@ -48,7 +48,6 @@ function ChallengeForm({ today }: { today: Day }) {
 		startsOn && days >= 1 && days <= MAX_DURATION
 			? addDays(startsOn, days - 1)
 			: null;
-	const simple = kind === "stop" || often === "simple";
 
 	return (
 		<form
@@ -61,8 +60,8 @@ function ChallengeForm({ today }: { today: Day }) {
 					about,
 					color,
 					kind,
-					target: kind === "stop" ? 0 : simple ? 1 : Math.trunc(Number(times)),
-					period: simple ? "day" : often,
+					target: kind === "stop" ? 0 : Math.trunc(Number(times)),
+					period: kind === "stop" ? "day" : period,
 					startsOn,
 					endsOn,
 					open: who === "anyone",
@@ -88,33 +87,17 @@ function ChallengeForm({ today }: { today: Day }) {
 				options={kinds}
 			/>
 			{kind === "keep" && (
-				<fieldset>
-					<legend className="mb-1.5">How often</legend>
-					<div className="flex gap-2.5">
-						{!simple && (
-							<Input
-								type="number"
-								aria-label="How many times"
-								className="w-24"
-								value={times}
-								onChange={(event) => setTimes(event.target.value)}
-								required
-								min={1}
-								max={MAX_TARGET[often === "week" ? "week" : "day"]}
-							/>
-						)}
-						<select
-							aria-label="How often"
-							className={selectClass}
-							value={often}
-							onChange={(event) => setOften(event.target.value as typeof often)}
-						>
-							<option value="simple">Every day</option>
-							<option value="day">times a day</option>
-							<option value="week">days a week</option>
-						</select>
-					</div>
-				</fieldset>
+				<HowOften
+					kind={kind}
+					period={period}
+					times={times}
+					onChange={(p, n) => {
+						setPeriod(p);
+						setTimes(n);
+					}}
+					periods={["day", "week"]}
+					unit={period === "week" ? "day" : "time"}
+				/>
 			)}
 			<fieldset>
 				<legend className="mb-1.5">How many days it lasts</legend>

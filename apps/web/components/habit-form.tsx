@@ -2,44 +2,24 @@ import {
 	type Day,
 	FIRST_DAY,
 	type Kind,
-	MAX_TARGET,
 	MAX_WEIGHT,
+	PERIODS,
 	type Period,
 } from "@nzd/db/rules";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Cards, Pills, selectClass } from "@/components/fields";
+import { Cards, HowOften, Pills, selectClass } from "@/components/fields";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { HEX } from "@/lib/colors";
 import type { Area, Habit } from "@/lib/types";
 import { useTrack } from "@/lib/use-track";
 
-export const kinds: { value: Kind; label: string; hint: string }[] = [
-	{ value: "keep", label: "Keep doing", hint: "Tick it when you do it" },
-	{ value: "stop", label: "Stop doing", hint: "Log it when you slip" },
+export const kinds: { value: Kind; label: string; color: string }[] = [
+	{ value: "keep", label: "Keep doing", color: HEX.green },
+	{ value: "stop", label: "Stop doing", color: "#ff9c94" },
 ];
-/** The choice without a number: every day, or not at all. Everything else is N times a period. */
-type Often = "simple" | Period;
-const options: Record<Kind, Record<Often, string>> = {
-	keep: {
-		simple: "Every day",
-		day: "times a day",
-		week: "times a week",
-		month: "times a month",
-		year: "times a year",
-	},
-	stop: {
-		simple: "Not at all",
-		day: "times a day at most",
-		week: "times a week at most",
-		month: "times a month at most",
-		year: "times a year at most",
-	},
-};
 const WEIGHTS = Array.from({ length: MAX_WEIGHT }, (_, i) => i + 1);
-const simpleTarget = { keep: 1, stop: 0 };
-const isSimple = (h: Habit) =>
-	h.period === "day" && h.target === simpleTarget[h.kind];
 
 export function HabitForm({
 	habit,
@@ -58,16 +38,12 @@ export function HabitForm({
 	const [name, setName] = useState(habit?.name ?? "");
 	const [area, setArea] = useState(areaId ?? "");
 	const [kind, setKind] = useState<Kind>(habit?.kind ?? "keep");
-	const [often, setOften] = useState<Often>(
-		habit && !isSimple(habit) ? habit.period : "simple",
-	);
-	const [times, setTimes] = useState(String(habit?.target || 3));
+	const [period, setPeriod] = useState<Period>(habit?.period ?? "day");
+	const [times, setTimes] = useState(String(habit?.target ?? 1));
 	const [weight, setWeight] = useState(habit?.weight ?? 1);
 	const [since, setSince] = useState(habit?.since ?? today);
 
-	const period = often === "simple" ? "day" : often;
-	const target =
-		often === "simple" ? simpleTarget[kind] : Math.trunc(Number(times));
+	const target = Math.trunc(Number(times));
 	const rescheduled =
 		!!habit && (habit.period !== period || habit.target !== target);
 	const pending =
@@ -122,45 +98,32 @@ export function HabitForm({
 					legend="Do you want to"
 					name="kind"
 					value={kind}
-					onChange={setKind}
+					onChange={(k) => {
+						setKind(k);
+						// Every day becomes not at all, and back.
+						if (period === "day") setTimes(k === "keep" ? "1" : "0");
+					}}
 					options={kinds}
 				/>
 			)}
 
-			<fieldset>
-				<legend className="mb-1.5">How often</legend>
-				<div className="flex gap-2.5">
-					{often !== "simple" && (
-						<Input
-							type="number"
-							aria-label="How many times"
-							className="w-24"
-							value={times}
-							onChange={(event) => setTimes(event.target.value)}
-							required
-							min={1}
-							max={kind === "keep" ? MAX_TARGET[period] : 999}
-						/>
-					)}
-					<select
-						aria-label="How often"
-						className={selectClass}
-						value={often}
-						onChange={(event) => setOften(event.target.value as Often)}
-					>
-						{Object.entries(options[kind]).map(([value, label]) => (
-							<option key={value} value={value}>
-								{label}
-							</option>
-						))}
-					</select>
-				</div>
+			<div>
+				<HowOften
+					kind={kind}
+					period={period}
+					times={times}
+					onChange={(p, n) => {
+						setPeriod(p);
+						setTimes(n);
+					}}
+					periods={PERIODS}
+				/>
 				{rescheduled && (
 					<p role="status" className="mt-2 text-base">
 						This starts a new streak from today. Your history stays.
 					</p>
 				)}
-			</fieldset>
+			</div>
 
 			{/* A new habit is worth 1 and goes in the block it was added from. Both can be edited. */}
 			{habit && (
@@ -184,7 +147,7 @@ export function HabitForm({
 			{kind === "stop" && !rescheduled && (
 				<div className="grid gap-1.5">
 					<label htmlFor="habit-since">
-						{often === "simple" ? "Clean since" : "Counting from"}
+						{target === 0 ? "Clean since" : "Counting from"}
 					</label>
 					<Input
 						id="habit-since"

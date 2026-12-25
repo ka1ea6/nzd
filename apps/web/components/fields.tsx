@@ -1,18 +1,24 @@
-import { COLORS, CUSTOM_COLOR } from "@nzd/db/rules";
-import { PencilIcon, PlusIcon } from "lucide-react";
+import {
+	COLORS,
+	CUSTOM_COLOR,
+	type Kind,
+	MAX_TARGET,
+	type Period,
+} from "@nzd/db/rules";
+import { CheckIcon, MinusIcon, PencilIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
-import { HEX, paint } from "@/lib/colors";
+import { HEX, paint, tint } from "@/lib/colors";
 import { cn } from "@/lib/utils";
 
 // The choices the forms share. Radio buttons underneath, so arrow keys work.
 
 export const selectClass =
-	"h-11 w-full min-w-0 rounded-lg border-2 border-input bg-white px-2.5 text-base";
+	"h-11 w-full min-w-0 rounded-lg bg-(--control) pr-10 pl-3 text-base";
 
 const focus =
 	"has-focus-visible:outline-3 has-focus-visible:outline-foreground has-focus-visible:outline-offset-2";
 
-/** Two choices, each with a line on what it means. */
+/** Two choices, with a line on what each means if it needs one. */
 export function Cards<T extends string>({
 	legend,
 	name,
@@ -24,7 +30,7 @@ export function Cards<T extends string>({
 	name: string;
 	value: T;
 	onChange: (value: T) => void;
-	options: { value: T; label: string; hint: string }[];
+	options: { value: T; label: string; hint?: string; color?: string }[];
 }) {
 	return (
 		<fieldset className="grid grid-cols-2 gap-2.5">
@@ -33,9 +39,12 @@ export function Cards<T extends string>({
 				<label
 					key={o.value}
 					className={cn(
-						"rounded-lg border-2 border-foreground px-3 py-2 leading-snug has-checked:bg-foreground has-checked:text-white",
+						"grid min-h-11 content-center group rounded-lg bg-(--control) px-3 py-2 leading-snug has-checked:bg-foreground has-checked:text-white",
+						!o.hint && "text-center",
+						o.color && "has-checked:bg-(--c) has-checked:text-foreground",
 						focus,
 					)}
+					style={o.color ? tint(o.color) : undefined}
 				>
 					<input
 						type="radio"
@@ -44,8 +53,13 @@ export function Cards<T extends string>({
 						checked={value === o.value}
 						onChange={() => onChange(o.value)}
 					/>
-					<span className="block font-bold">{o.label}</span>
-					<span className="block text-sm">{o.hint}</span>
+					<span className="block font-bold">
+						{o.color && (
+							<CheckIcon className="mr-1.5 mb-0.5 hidden size-4 stroke-3 group-has-checked:inline" />
+						)}
+						{o.label}
+					</span>
+					{o.hint && <span className="block text-sm">{o.hint}</span>}
 				</label>
 			))}
 		</fieldset>
@@ -70,7 +84,7 @@ export function Pills<T extends string | number>({
 				<label
 					key={option}
 					className={cn(
-						"grid h-11 place-items-center rounded-lg border-2 border-input font-semibold has-checked:border-foreground has-checked:bg-foreground has-checked:text-white",
+						"grid h-11 place-items-center rounded-lg bg-(--control) font-semibold capitalize has-checked:bg-foreground has-checked:text-white",
 						focus,
 					)}
 				>
@@ -85,6 +99,86 @@ export function Pills<T extends string | number>({
 				</label>
 			))}
 		</div>
+	);
+}
+
+/** What a period starts at: every day, or not at all. */
+const START = { keep: 1, stop: 0 };
+
+/** Day, week, month or year, and how many times in it. */
+export function HowOften<P extends Period>({
+	kind,
+	period,
+	times,
+	onChange,
+	periods,
+	unit = "time",
+}: {
+	kind: Kind;
+	period: P;
+	/** As typed, so it can be empty for a moment. */
+	times: string;
+	onChange: (period: P, times: string) => void;
+	periods: readonly P[];
+	unit?: string;
+}) {
+	const n = Math.trunc(Number(times));
+	const min = kind === "stop" && period === "day" ? 0 : 1;
+	const max = kind === "keep" ? MAX_TARGET[period] : 999;
+	const simple = times !== "" && period === "day" && n === START[kind];
+	const step = (by: number, label: string, Icon: typeof PlusIcon) => (
+		<button
+			type="button"
+			aria-label={label}
+			disabled={by < 0 ? n <= min : n >= max}
+			onClick={() =>
+				onChange(period, String(Math.min(max, Math.max(min, n + by))))
+			}
+			className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-foreground/8 disabled:opacity-30"
+		>
+			<Icon className="size-5" />
+		</button>
+	);
+	return (
+		<fieldset>
+			<legend className="mb-1.5">How often</legend>
+			<Pills
+				name="period"
+				value={period}
+				onChange={(p) => onChange(p, p === "day" ? String(START[kind]) : "3")}
+				options={periods}
+			/>
+			<div className="mt-2 flex items-center justify-between rounded-lg bg-(--control)">
+				{step(-1, "Fewer", MinusIcon)}
+				{/* The number is always there to type in, but plain words cover it until it's tapped. */}
+				<label className="group relative flex h-11 flex-1 items-center justify-center gap-1.5">
+					{simple && (
+						<span className="group-focus-within:hidden">
+							{kind === "keep" ? "Every day" : "Not at all"}
+						</span>
+					)}
+					<input
+						type="number"
+						aria-label="How many times"
+						className={cn(
+							"h-8 rounded-md bg-background text-center font-bold [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none",
+							simple && "not-focus:sr-only",
+						)}
+						style={{ width: `${Math.max(times.length, 1) + 2}ch` }}
+						value={times}
+						onChange={(event) => onChange(period, event.target.value)}
+						required
+						min={min}
+						max={max}
+					/>
+					<span className={cn(simple && "hidden group-focus-within:inline")}>
+						{n === 1 ? unit : `${unit}s`} a {period}
+						{kind === "stop" && " at most"}
+					</span>
+				</label>
+				{step(1, "More", PlusIcon)}
+			</div>
+		</fieldset>
 	);
 }
 
@@ -125,7 +219,7 @@ export function ColorField({
 					className={cn(
 						swatch,
 						"grid place-items-center data-on:outline-3",
-						!custom && "border-2 border-input border-dashed",
+						!custom && "bg-(--control)",
 					)}
 					style={{ background: custom && paint(custom) }}
 				>
