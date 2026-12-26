@@ -8,8 +8,8 @@ import {
 	type Kind,
 	MAX_DURATION,
 } from "@nzd/db/rules";
-import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
-import { CheckIcon, ChevronRightIcon } from "lucide-react";
+import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { CheckIcon, ChevronRightIcon, FlagIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -22,7 +22,7 @@ import {
 	selectClass,
 } from "@/components/fields";
 import { kinds } from "@/components/habit-form";
-import { HabitControl } from "@/components/habit-row";
+import { Circle, HabitControl, HabitFlame } from "@/components/habit-row";
 import { People } from "@/components/people";
 import { NewPost } from "@/components/posts";
 import { Ask, AskButton, Sheet } from "@/components/reveal";
@@ -30,10 +30,12 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { HEX, paint, tint } from "@/lib/colors";
 import { useDates } from "@/lib/dates";
-import { describeWhen, isCounted } from "@/lib/describe";
+import { describeWhen, fits, isCounted } from "@/lib/describe";
+import { plural } from "@/lib/format";
 import { useTRPC } from "@/lib/trpc/client";
-import type { Challenges, Habit } from "@/lib/types";
+import type { Challenge, Challenges, Habit } from "@/lib/types";
 import { showError, useTrack } from "@/lib/use-track";
+import { cn } from "@/lib/utils";
 
 const LENGTHS = ["7", "14", "30", "90", "Other"] as const;
 
@@ -57,6 +59,16 @@ function ChallengeForm({ today }: { today: Day }) {
 			onError: showError,
 		}),
 	);
+	const { data } = useQuery(trpc.tracked.queryOptions());
+	const asked = {
+		kind,
+		target: kind === "stop" ? 0 : Math.trunc(Number(times)),
+		period: kind === "stop" ? "day" : period,
+	} as const;
+	const { habitId, field } = useTrackWith(
+		name,
+		data?.habits.filter((h) => fits(h, asked)) ?? [],
+	);
 
 	const days = Math.trunc(Number(length === "Other" ? other : length));
 	const endsOn =
@@ -74,12 +86,12 @@ function ChallengeForm({ today }: { today: Day }) {
 					name,
 					about,
 					color,
-					kind,
-					target: kind === "stop" ? 0 : Math.trunc(Number(times)),
-					period: kind === "stop" ? "day" : period,
+					...asked,
 					startsOn,
 					endsOn,
 					open: who === "anyone",
+					habitId,
+					today,
 				});
 			}}
 		>
@@ -91,6 +103,17 @@ function ChallengeForm({ today }: { today: Day }) {
 					onChange={(event) => setName(event.target.value)}
 					required
 					maxLength={60}
+					autoComplete="off"
+				/>
+			</div>
+			<div className="grid gap-1.5">
+				<label htmlFor="challenge-about">Goal (optional)</label>
+				<Input
+					id="challenge-about"
+					value={about}
+					onChange={(event) => setAbout(event.target.value)}
+					placeholder="20 pages a day, any book you like"
+					maxLength={300}
 					autoComplete="off"
 				/>
 			</div>
@@ -171,19 +194,8 @@ function ChallengeForm({ today }: { today: Day }) {
 					},
 				]}
 			/>
+			{field}
 			<ColorField color={color} onChange={setColor} />
-			<div className="grid gap-1.5">
-				<label htmlFor="challenge-about">
-					Anything else to know? (optional)
-				</label>
-				<Input
-					id="challenge-about"
-					value={about}
-					onChange={(event) => setAbout(event.target.value)}
-					maxLength={300}
-					autoComplete="off"
-				/>
-			</div>
 			<Button type="submit" disabled={create.isPending || create.isSuccess}>
 				Start the challenge
 			</Button>
@@ -209,6 +221,35 @@ function useChange() {
 	return { onSuccess: () => router.refresh(), onError: showError };
 }
 
+/** A habit to track a challenge with, unless it's a new one: the one picked, or one of the same name. */
+function useTrackWith(name: string, habits: { id: string; name: string }[]) {
+	const [picked, setPicked] = useState<string>();
+	const same = habits.find(
+		(h) => h.name.toLowerCase() === name.trim().toLowerCase(),
+	);
+	const habitId =
+		picked === "" || habits.some((h) => h.id === picked) ? picked : same?.id;
+	const field = habits.length > 0 && (
+		<div className="grid gap-1.5">
+			<label htmlFor="track-with">Track it with</label>
+			<select
+				id="track-with"
+				className={selectClass}
+				value={habitId ?? ""}
+				onChange={(event) => setPicked(event.target.value)}
+			>
+				<option value="">A new habit</option>
+				{habits.map((h) => (
+					<option key={h.id} value={h.id}>
+						{h.name}
+					</option>
+				))}
+			</select>
+		</div>
+	);
+	return { habitId: habitId || null, field };
+}
+
 /** Joins with a new habit, or one of yours that fits. */
 export function JoinForm({
 	id,
@@ -223,34 +264,16 @@ export function JoinForm({
 }) {
 	const trpc = useTRPC();
 	const join = useMutation(trpc.challenges.join.mutationOptions(useChange()));
-	const same = habits.find((h) => h.name.toLowerCase() === name.toLowerCase());
-	const [habitId, setHabitId] = useState(same?.id ?? "");
+	const { habitId, field } = useTrackWith(name, habits);
 	return (
 		<form
 			className="grid max-w-md gap-4"
 			onSubmit={(event) => {
 				event.preventDefault();
-				join.mutate({ id, today, habitId: habitId || null });
+				join.mutate({ id, today, habitId });
 			}}
 		>
-			{habits.length > 0 && (
-				<div className="grid gap-1.5">
-					<label htmlFor="join-habit">Track it with</label>
-					<select
-						id="join-habit"
-						className={selectClass}
-						value={habitId}
-						onChange={(event) => setHabitId(event.target.value)}
-					>
-						<option value="">A new habit</option>
-						{habits.map((h) => (
-							<option key={h.id} value={h.id}>
-								{h.name}
-							</option>
-						))}
-					</select>
-				</div>
-			)}
+			{field}
 			<Button type="submit" className="w-fit" disabled={join.isPending}>
 				Join
 			</Button>
@@ -258,72 +281,260 @@ export function JoinForm({
 	);
 }
 
-/** Says you did it today, or slipped. It goes on the habit you track the challenge with. */
-export function LogChallenge({
+/** The habit it's tracked with, and a way to swap it for another. */
+export function LinkedHabit({
 	id,
-	open,
 	habitId,
-	name,
+	habits,
 	today,
+	over,
 }: {
 	id: string;
-	open: boolean;
 	habitId: string;
-	name: string;
+	/** The ones that fit, in their areas' colours, with how many days each would score so far. */
+	habits: { id: string; name: string; color: string; days: number }[];
+	today: Day;
+	over: boolean;
+}) {
+	const trpc = useTRPC();
+	const router = useRouter();
+	const [choosing, setChoosing] = useState(false);
+	const link = useMutation(
+		trpc.challenges.trackWith.mutationOptions({
+			onSuccess: () => {
+				setChoosing(false);
+				router.refresh();
+			},
+			onError: showError,
+		}),
+	);
+	const linked = habits.find((h) => h.id === habitId);
+	if (!linked) return null;
+	const soFar = (days: number) => `${plural(days, "day")} so far`;
+	return (
+		<section aria-labelledby="linked-habit" className="mt-4">
+			<div className="flex min-h-9 items-center justify-between gap-4">
+				<h3 id="linked-habit" className="text-lg">
+					{choosing ? "Pick a habit" : "Linked habit"}
+				</h3>
+				{!over && habits.length > 1 && (
+					<Button
+						variant="outline"
+						size="sm"
+						onClick={() => setChoosing(!choosing)}
+					>
+						{choosing ? "Cancel" : "Change"}
+					</Button>
+				)}
+			</div>
+			<p className="mt-1 text-muted-foreground text-sm">
+				{choosing
+					? "Your score becomes the days on the one you pick."
+					: "One tick counts for both."}
+			</p>
+			{choosing ? (
+				<ul className="mt-3 grid gap-2.5">
+					{habits.map(({ id: next, name, color, days }) => (
+						<li key={next}>
+							<button
+								type="button"
+								aria-pressed={next === habitId}
+								disabled={link.isPending}
+								onClick={() =>
+									next === habitId
+										? setChoosing(false)
+										: link.mutate({ id, habitId: next, today })
+								}
+								className={cn(
+									"flex min-h-16 w-full items-center justify-between gap-4 rounded-xl px-4 py-2 text-left leading-tight disabled:opacity-60",
+									next === habitId && "ring-2 ring-foreground ring-offset-2",
+								)}
+								style={{ background: color }}
+							>
+								<span className="min-w-0">
+									<b className="wrap-anywhere block font-semibold">{name}</b>
+									<span className="mt-0.5 block text-sm">{soFar(days)}</span>
+								</span>
+								{next === habitId && (
+									<Circle filled>
+										<CheckIcon />
+									</Circle>
+								)}
+							</button>
+						</li>
+					))}
+				</ul>
+			) : (
+				<Link
+					// So its way back is here, not its area.
+					href={`/app/habit/${habitId}?challenge=${id}`}
+					className="mt-3 flex min-h-16 items-center justify-between gap-4 rounded-xl px-4 py-2 leading-tight no-underline"
+					style={{ background: linked.color }}
+				>
+					<span className="min-w-0">
+						<b className="wrap-anywhere block font-semibold">{linked.name}</b>
+						<span className="mt-0.5 block text-sm">{soFar(linked.days)}</span>
+					</span>
+					<ChevronRightIcon className="size-5 shrink-0" />
+				</Link>
+			)}
+		</section>
+	);
+}
+
+/** What it's about, out of the way until it's asked for. */
+export function AboutChallenge({ children }: { children: React.ReactNode }) {
+	const [open, setOpen] = useState(false);
+	return (
+		<>
+			<Button
+				variant="outline"
+				className="rounded-full px-4"
+				onClick={() => setOpen(true)}
+			>
+				Details
+			</Button>
+			<Sheet open={open} onOpenChange={setOpen} title="About this challenge">
+				{children}
+			</Sheet>
+		</>
+	);
+}
+
+/** Every day of a challenge as a card to stamp, up to the flag at the end. */
+function StampCard({
+	challenge,
+	habit,
+	today,
+}: {
+	challenge: Challenge;
+	habit: Habit;
 	today: Day;
 }) {
+	const { startsOn, endsOn, kind } = challenge;
+	const length = daysBetween(startsOn, endsOn) + 1;
+	// Any longer and the stamps are specks. The leaderboard's bar still shows it.
+	if (length > 100) return null;
+	const done = new Set(challengeDays(challenge, habit, today));
+	const isBig = length <= 31;
+	const columns =
+		length <= 14 || (isBig && length % 7 === 0) ? 7 : isBig ? 10 : 15;
+	return (
+		<ol
+			aria-label={`${plural(done.size, "day")} ${kind === "stop" ? "clean" : "done"} of ${length}`}
+			className={cn(
+				"grid md:col-start-2 md:row-span-2 md:row-start-1",
+				isBig ? "gap-1.5" : "gap-1",
+			)}
+			style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+		>
+			{Array.from({ length }, (_, i) => {
+				const day = addDays(startsOn, i);
+				const isDone = done.has(day);
+				return (
+					<li
+						key={day}
+						aria-hidden="true"
+						className={cn(
+							"grid aspect-square place-items-center rounded-full transition-colors duration-300 motion-reduce:transition-none [&_svg]:size-1/2",
+							isDone
+								? "bg-foreground text-white"
+								: day < today
+									? "bg-foreground/12"
+									: "bg-white/50",
+							day === today && !isDone && "bg-white ring-2 ring-foreground",
+						)}
+					>
+						{i === length - 1 ? (
+							<FlagIcon className="fill-current" />
+						) : (
+							isDone && isBig && <CheckIcon className="stroke-3" />
+						)}
+					</li>
+				);
+			})}
+		</ol>
+	);
+}
+
+/**
+ * How it's going, and a way to say you did it today, or slipped. It goes on the habit you track the
+ * challenge with.
+ */
+export function LogChallenge({
+	challenge,
+	today,
+}: {
+	challenge: Challenge;
+	today: Day;
+}) {
+	const { habitId, name, endsOn, total } = challenge;
 	const trpc = useTRPC();
 	const router = useRouter();
 	const { data } = useSuspenseQuery(trpc.tracked.queryOptions());
 	const { mark } = useTrack();
 	const habit = data.habits.find((h) => h.id === habitId);
-	const count = habit?.entries[today] ?? 0;
+	if (!habit) return null;
+	const count = habit.entries[today] ?? 0;
 	// The leaderboard comes from the server, so it follows once the tick is saved.
 	const onSuccess = () => router.refresh();
-	const tick = (next: number) =>
-		mark.mutate({ id: habitId, day: today, count: next }, { onSuccess });
-	if (!habit) return null;
 	const isStop = habit.kind === "stop";
 	return (
-		<div className="mt-7">
-			{isStop || isCounted(habit) ? (
-				<div className="flex max-w-xs items-center justify-between gap-4 font-semibold text-lg">
-					{isStop ? (count ? "Logged today" : "Clean so far today") : "Today"}
-					<HabitControl
-						habit={habit}
-						day={today}
-						name={name}
-						onSaved={onSuccess}
-					/>
-				</div>
-			) : (
-				<div className="flex min-h-11 items-center gap-4">
-					{count > 0 ? (
-						<>
-							<span className="flex items-center gap-2 font-semibold text-lg">
-								<CheckIcon className="size-5 stroke-3" />
-								Done today
-							</span>
-							<Button variant="link" onClick={() => tick(0)}>
-								Undo
-							</Button>
-						</>
-					) : (
-						<Button onClick={() => tick(1)}>I did it today</Button>
-					)}
-				</div>
-			)}
-			{habit.name !== name && (
-				<p className="wrap-anywhere mt-3 text-sm">
-					It goes on your habit {habit.name}.
-				</p>
-			)}
-			{(isStop || count > 0) && (
-				<div className="mt-4">
-					<NewPost id={id} open={open} today={today} />
-				</div>
-			)}
-		</div>
+		<>
+			<StampCard challenge={challenge} habit={habit} today={today} />
+			{today <= endsOn &&
+				(isStop || isCounted(habit) ? (
+					<div className="flex min-h-16 items-center justify-between gap-3 self-end rounded-xl bg-white/60 px-4 font-semibold text-lg leading-tight">
+						{isStop ? (count ? "Logged today" : "Clean so far today") : "Today"}
+						<HabitControl
+							habit={habit}
+							day={today}
+							name={name}
+							onSaved={onSuccess}
+						/>
+					</div>
+				) : (
+					<div
+						className={cn(
+							"flex min-h-16 items-center gap-3.5 self-end rounded-xl",
+							count > 0 && "bg-white/60 px-4 py-2",
+						)}
+					>
+						<div aria-live="polite" className="contents">
+							{count > 0 && (
+								<>
+									<Circle filled>
+										<CheckIcon />
+									</Circle>
+									<p className="flex-1 leading-tight">
+										<b className="block font-semibold text-lg">
+											You did it today
+										</b>
+										<span className="text-sm">
+											{challengeDays(challenge, habit, today).length} of{" "}
+											{plural(total, "day")} so far
+										</span>
+									</p>
+								</>
+							)}
+						</div>
+						{/* One button for both, so it keeps the focus. */}
+						<Button
+							variant={count ? "outline" : "default"}
+							size={count ? "sm" : "default"}
+							className={count ? "" : "h-16 w-full rounded-xl text-lg"}
+							onClick={() =>
+								mark.mutate(
+									{ id: habit.id, day: today, count: count ? 0 : 1 },
+									{ onSuccess },
+								)
+							}
+						>
+							{count ? "Undo" : "I did it today"}
+						</Button>
+					</div>
+				))}
+		</>
 	);
 }
 
@@ -377,12 +588,15 @@ export function MyChallenges({
 									<span className="mt-0.5 block text-sm">{text}</span>
 								</Link>
 								{habit && started && (
-									<HabitControl habit={habit} day={today} name={c.name} />
+									<>
+										<HabitFlame habit={habit} day={today} />
+										<HabitControl habit={habit} day={today} name={c.name} />
+									</>
 								)}
 							</div>
 							{started && c.kind === "keep" && habit?.entries[today] && (
 								<div className="mt-2.5 mb-1">
-									<NewPost id={c.id} open={c.open} today={today} size="sm" />
+									<NewPost id={c.id} open={c.open} today={today} />
 								</div>
 							)}
 						</li>

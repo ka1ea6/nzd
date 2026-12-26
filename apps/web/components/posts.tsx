@@ -234,17 +234,15 @@ export function NewPost({
 	id,
 	open: isPublic,
 	today,
-	size,
 }: {
 	id: string;
 	open: boolean;
 	today: Day;
-	size?: "sm";
 }) {
 	const [open, setOpen] = useState(false);
 	return (
 		<>
-			<Button variant="outline" size={size} onClick={() => setOpen(true)}>
+			<Button variant="outline" size="sm" onClick={() => setOpen(true)}>
 				Add a note or picture
 			</Button>
 			<Sheet open={open} onOpenChange={setOpen} title="Add a note or picture">
@@ -263,10 +261,13 @@ export function NewPost({
 export function Posts({
 	posts,
 	isMine,
+	children,
 }: {
 	posts: Challenge["posts"];
 	/** Whoever made the challenge can take anything down. */
 	isMine: boolean;
+	/** A way to add one. */
+	children?: React.ReactNode;
 }) {
 	const dates = useDates();
 	const trpc = useTRPC();
@@ -279,7 +280,13 @@ export function Posts({
 	);
 	return (
 		<section className="mt-10">
-			<h2 className="mb-4">Notes and pictures</h2>
+			<div className="mb-4 flex items-center justify-between gap-4">
+				<h2>Notes and pictures</h2>
+				{children}
+			</div>
+			{!posts.length && (
+				<p className="text-muted-foreground">Nothing shared yet.</p>
+			)}
 			<ul className="gap-3 sm:columns-2 md:gap-4">
 				{posts.map(({ id, username, isMe, day, note, pictures }) => {
 					const who = isMe ? "You" : username;

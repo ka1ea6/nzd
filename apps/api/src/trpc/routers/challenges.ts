@@ -116,6 +116,69 @@ async function drop(db: Db, challengeId: string, userId: string) {
 			.where(and(eq(table.challengeId, challengeId), eq(table.userId, userId)));
 }
 
+/** Throws unless it's their own habit and it can be ticked for what the challenge asks. */
+async function assertFits(
+	db: Db,
+	me: string,
+	{
+		kind,
+		target,
+		period,
+	}: Pick<typeof s.challenge.$inferSelect, "kind" | "target" | "period">,
+	habitId: string,
+) {
+	const habit = await ownHabit(db, me, habitId);
+	if (habit.archivedAt || habit.kind !== kind)
+		throw refuse("That habit doesn’t fit this challenge.");
+	// A plain tick can never reach "3 times a day".
+	if (
+		period === "day" &&
+		target > 1 &&
+		(habit.period !== "day" || habit.target < 2)
+	)
+		throw refuse("That habit is only ticked once a day.");
+}
+
+/** Puts someone in, tracking it with one of their habits, or with a new one named after the challenge. */
+async function enter(
+	db: Db,
+	me: string,
+	{
+		id,
+		kind,
+		target,
+		period,
+		name,
+	}: Pick<
+		typeof s.challenge.$inferSelect,
+		"id" | "kind" | "target" | "period" | "name"
+	>,
+	{ habitId, today }: { habitId: string | null; today: string },
+) {
+	if (habitId) await assertFits(db, me, { kind, target, period }, habitId);
+	await db
+		.insert(s.challengeMember)
+		.values({
+			challengeId: id,
+			userId: me,
+			habitId:
+				habitId ??
+				(await addHabit(db, me, {
+					name,
+					areaId: null,
+					kind,
+					target,
+					period,
+					weight: 1,
+					since: kind === "keep" ? null : today,
+				})),
+		})
+		.onConflictDoNothing();
+}
+
+/** What someone tracks a challenge with. Null makes a new habit. */
+const entry = z.object({ habitId: z.uuid().nullable(), today: pastDay });
+
 export const challengesRouter = router({
 	/** Yours, the ones you're in or invited to, and those open to everyone that aren't over. */
 	list: protectedProcedure
@@ -277,14 +340,21 @@ export const challengesRouter = router({
 			};
 		}),
 
-	create: protectedProcedure.input(fields).mutation(async ({ ctx, input }) => {
-		const [added] = await ctx.db
-			.insert(s.challenge)
-			.values({ ...input, userId: ctx.session.user.id })
-			.returning({ id: s.challenge.id });
-		if (!added) throw notFound();
-		return added;
-	}),
+	/** Whoever starts one is in it from the start. */
+	create: protectedProcedure
+		.input(z.intersection(fields, entry))
+		.mutation(async ({ ctx, input: { habitId, today, ...values } }) => {
+			const me = ctx.session.user.id;
+			return ctx.db.transaction(async (tx) => {
+				const [added] = await tx
+					.insert(s.challenge)
+					.values({ ...values, userId: me })
+					.returning();
+				if (!added) throw notFound();
+				await enter(tx as unknown as Db, me, added, { habitId, today });
+				return { id: added.id };
+			});
+		}),
 
 	/** Everyone's habits, scores and history stay theirs; only the challenge goes. */
 	remove: protectedProcedure
@@ -294,46 +364,34 @@ export const challengesRouter = router({
 			await ctx.db.delete(s.challenge).where(eq(s.challenge.id, input.id));
 		}),
 
-	/** Tracks it with one of your habits, or with a new one named after the challenge. */
 	join: protectedProcedure
-		.input(
-			z.object({ id: z.uuid(), habitId: z.uuid().nullable(), today: pastDay }),
-		)
+		.input(entry.extend({ id: z.uuid() }))
 		.mutation(async ({ ctx, input }) => {
 			const me = ctx.session.user.id;
 			const { challenge, joined } = await visible(ctx.db, input.id, me);
 			if (joined) return;
-			const { kind, target, period, name, endsOn } = challenge;
-			if (endsOn < input.today) throw refuse("This challenge is over.");
-			if (input.habitId) {
-				const habit = await ownHabit(ctx.db, me, input.habitId);
-				if (habit.archivedAt || habit.kind !== kind)
-					throw refuse("That habit doesn’t fit this challenge.");
-				// A plain tick can never reach "3 times a day".
-				if (
-					period === "day" &&
-					target > 1 &&
-					(habit.period !== "day" || habit.target < 2)
-				)
-					throw refuse("That habit is only ticked once a day.");
-			}
-			await ctx.db.transaction(async (tx) => {
-				const habitId =
-					input.habitId ??
-					(await addHabit(tx as unknown as Db, me, {
-						name,
-						areaId: null,
-						kind,
-						target,
-						period,
-						weight: 1,
-						since: kind === "keep" ? null : input.today,
-					}));
-				await tx
-					.insert(s.challengeMember)
-					.values({ challengeId: input.id, userId: me, habitId })
-					.onConflictDoNothing();
-			});
+			if (challenge.endsOn < input.today)
+				throw refuse("This challenge is over.");
+			await ctx.db.transaction((tx) =>
+				enter(tx as unknown as Db, me, challenge, input),
+			);
+		}),
+
+	/** Tracks it with another of your habits from now on. The score is then what's logged on that one. */
+	trackWith: protectedProcedure
+		.input(z.object({ id: z.uuid(), habitId: z.uuid(), today: pastDay }))
+		.mutation(async ({ ctx, input: { id, habitId, today } }) => {
+			const me = ctx.session.user.id;
+			const { challenge, joined } = await visible(ctx.db, id, me);
+			if (!joined) throw refuse("Join the challenge first.");
+			// That would change how it ended.
+			if (challenge.endsOn < today) throw refuse("This challenge is over.");
+			await assertFits(ctx.db, me, challenge, habitId);
+			const m = s.challengeMember;
+			await ctx.db
+				.update(m)
+				.set({ habitId })
+				.where(and(eq(m.challengeId, id), eq(m.userId, me)));
 		}),
 
 	/** The habit stays, with everything logged for it. */

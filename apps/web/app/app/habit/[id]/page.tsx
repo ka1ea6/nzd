@@ -9,22 +9,32 @@ export const metadata: Metadata = { title: "Habit" };
 
 export default async function HabitPage({
 	params,
+	searchParams,
 }: {
 	params: Promise<{ id: string }>;
+	searchParams: Promise<{ challenge?: string }>;
 }) {
 	const { id } = await params;
+	const { challenge: from } = await searchParams;
 	const { today } = await getDays();
 	const { habits } = await getQueryClient().fetchQuery(
 		trpc.tracked.queryOptions(),
 	);
 	const habit = habits.find((h) => h.id === id);
 	if (!habit) notFound();
+	const challenge = from
+		? await getQueryClient()
+				.fetchQuery(trpc.challenges.get.queryOptions({ id: from, today }))
+				// Gone, or never one. The way back is to its area then.
+				.catch(() => null)
+		: null;
 	return (
 		<HydrateClient>
 			<HabitDetails
 				id={id}
 				created={dayIn(await getTimeZone(), habit.createdAt)}
 				today={today}
+				challenge={challenge && { id: challenge.id, name: challenge.name }}
 			/>
 		</HydrateClient>
 	);

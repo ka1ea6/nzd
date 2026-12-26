@@ -67,7 +67,8 @@ An area or a habit can be shared with people by username, and with anyone who ha
 
 Something to do or avoid together for 1 to 366 days, either invite only or open to everyone, signed out visitors included (`apps/api/src/trpc/routers/challenges.ts`).
 
-- Joining makes a habit in the person's own tracker, or uses one they already have. Their score is worked out from what they log there, so nothing is ticked twice.
+- Whoever starts one is in it from the start.
+- Joining, or starting one, makes a habit in the person's own tracker, or uses one they already have. Their score is worked out from what they log there, so nothing is ticked twice. Until it ends they can link it to another habit that fits, from Details on its page, and the score becomes that one’s.
 - The score is days that count: a day that hit the target, up to N days a week, or a clean day once it's over. Weeks run from the challenge's first day. Equal scores share a place.
 - Others see usernames and which days counted, never the amounts, the notes on slips or anything outside the dates.
 - Whoever's in it can add notes with up to 4 pictures while it runs, for everyone who can see the challenge. That's anyone at all when it's open. They go when the person leaves, and whoever made the challenge can take any of them down.

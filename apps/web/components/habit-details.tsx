@@ -30,20 +30,23 @@ import { useTRPC } from "@/lib/trpc/client";
 import { useLocalDay } from "@/lib/use-local-day";
 import { useTrack } from "@/lib/use-track";
 
-const span = ({ shortDay }: Dates, from: Day, until: Day | null) =>
+const span = ({ shortDay, range }: Dates, from: Day, until: Day | null) =>
 	until === from
 		? shortDay(from)
-		: `${shortDay(from)} to ${until ? shortDay(until) : "now"}`;
+		: range(shortDay(from), until ? shortDay(until) : undefined);
 
 /** One habit's streak, history and settings. */
 export function HabitDetails({
 	id,
 	created,
 	today,
+	challenge,
 }: {
 	id: string;
 	created: Day;
 	today: Day;
+	/** The one it was opened from, to go back to. */
+	challenge?: { id: string; name: string } | null;
 }) {
 	useLocalDay(today);
 	const trpc = useTRPC();
@@ -80,9 +83,13 @@ export function HabitDetails({
 
 	return (
 		<>
-			<Back href={areaHref(habit.areaId)}>
-				{area?.name ?? "Everything else"}
-			</Back>
+			{challenge ? (
+				<Back href={`/challenges/${challenge.id}`}>{challenge.name}</Back>
+			) : (
+				<Back href={areaHref(habit.areaId)}>
+					{area?.name ?? "Everything else"}
+				</Back>
+			)}
 			<section
 				aria-label="Streak"
 				className="tile mt-5 sm:p-8!"

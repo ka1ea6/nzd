@@ -49,6 +49,8 @@ export type Dates = {
 	/** The first and last day of each month. */
 	months: (year: number) => { from: Day; to: Day }[];
 	yearStart: (year: number) => Day;
+	/** "3 May to 2 June", from two dates in words. Without an end it's still going. */
+	range: (from: string, to?: string) => string;
 	/** A weekday's or month's name, cut to fit under a bar. */
 	short: (name: string) => string;
 };
@@ -68,6 +70,7 @@ export const CALENDARS = {
 				return { from, to: periodEnd(from, "month") };
 			}),
 		yearStart: (year) => `${year}-01-01`,
+		range: (from, to = "now") => `${from} to ${to}`,
 		short: (name) => name.slice(0, 3),
 	},
 	ethiopian: {
@@ -83,6 +86,7 @@ export const CALENDARS = {
 				to: addDays(ethiopianMonth(year, i + 2), -1),
 			})),
 		yearStart: (year) => ethiopianMonth(year, 1),
+		range: (from, to = "አሁን") => `ከ${from} እስከ ${to}`,
 		short: (name) => name.slice(0, 2),
 	},
 } satisfies Record<string, Dates>;

@@ -1,5 +1,6 @@
 "use client";
 
+import { LinkIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -74,10 +75,13 @@ export function People({
 }
 
 /** A page on this site, ready to send to someone. */
-export function CopyLink({ path }: { path: string }) {
+export function CopyLink({ path, icon }: { path: string; icon?: boolean }) {
 	return (
 		<Button
 			variant="outline"
+			className={icon ? "size-11 rounded-full px-0" : ""}
+			aria-label={icon ? "Copy link" : undefined}
+			title={icon ? "Copy link" : undefined}
 			onClick={() => {
 				const url = window.location.origin + path;
 				// The clipboard is only there on localhost and over HTTPS.
@@ -89,7 +93,7 @@ export function CopyLink({ path }: { path: string }) {
 				);
 			}}
 		>
-			Copy link
+			{icon ? <LinkIcon className="size-5" /> : "Copy link"}
 		</Button>
 	);
 }

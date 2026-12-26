@@ -27,6 +27,12 @@ export const times = (n: number) => (n === 1 ? "once" : `${n} times`);
 export const isCounted = ({ kind, period, target }: Asked) =>
 	kind === "keep" && period === "day" && target > 1;
 
+/** Whether a habit can be ticked for a challenge that asks this. */
+export const fits = (habit: Habit, asked: Asked) =>
+	!habit.archived &&
+	habit.kind === asked.kind &&
+	(!isCounted(asked) || isCounted(habit));
+
 /** "3 times a week" */
 export function describeSchedule({ kind, target, period }: Asked) {
 	if (kind === "keep")

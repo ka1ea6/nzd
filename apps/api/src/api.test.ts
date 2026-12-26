@@ -527,6 +527,8 @@ test("challenges: who can see one, join it, and what it shows", async () => {
 		startsOn: addDays(today, -2),
 		endsOn: addDays(today, 4),
 		open: false,
+		habitId: null,
+		today,
 	} as const;
 	for (const change of [
 		{ endsOn: addDays(today, -3) },
@@ -539,6 +541,9 @@ test("challenges: who can see one, join it, and what it shows", async () => {
 	const { id } = await kal.challenges.create(week);
 	const at = { id, today };
 	const join = { ...at, habitId: null };
+	// Whoever starts one is in it, with a new habit unless they pick one.
+	const own = await habit(kal, week.name);
+	assert.equal((await kal.challenges.get(at)).habitId, own.id);
 	await assert.rejects(nobody.challenges.get(at), no);
 	await assert.rejects(eve.challenges.get(at), no);
 	await assert.rejects(eve.challenges.join(join), no);
@@ -563,6 +568,15 @@ test("challenges: who can see one, join it, and what it shows", async () => {
 	// With a habit they already had: theirs, of the same type.
 	const read = await habit(kal, "Read");
 	const smoke = await habit(kal, "Smoking");
+	const before = (await kal.challenges.list({ today })).length;
+	await assert.rejects(
+		kal.challenges.create({ ...week, habitId: smoke.id }),
+		bad,
+	);
+	await assert.rejects(kal.challenges.create(week), { code: "CONFLICT" });
+	// Nothing's left of one that couldn't be joined.
+	assert.equal((await kal.challenges.list({ today })).length, before);
+	await kal.challenges.leave({ id });
 	await assert.rejects(kal.challenges.join({ ...at, habitId: walk.id }), no);
 	await assert.rejects(kal.challenges.join({ ...at, habitId: smoke.id }), bad);
 	await kal.challenges.join({ ...at, habitId: read.id });
@@ -584,6 +598,21 @@ test("challenges: who can see one, join it, and what it shows", async () => {
 		[board.habitId, (await listed(kal))?.habitId, (await listed(eve))?.habitId],
 		[read.id, read.id, walk.id],
 	);
+
+	// Tracked with another habit: the score is that one's.
+	await assert.rejects(
+		kal.challenges.trackWith({ ...at, habitId: walk.id }),
+		no,
+	);
+	await assert.rejects(
+		kal.challenges.trackWith({ ...at, habitId: smoke.id }),
+		bad,
+	);
+	await kal.challenges.trackWith({ ...at, habitId: own.id });
+	const scored = await kal.challenges.get(at);
+	assert.equal(scored.habitId, own.id);
+	assert.deepEqual(scored.members.find((m) => m.isMe)?.days, []);
+	await kal.challenges.trackWith({ ...at, habitId: read.id });
 
 	// Notes and pictures: from people in it, for whoever can see it.
 	const server = express().use("/", pictures).listen(0);
@@ -654,17 +683,30 @@ test("challenges: who can see one, join it, and what it shows", async () => {
 	assert.equal((await habit(eve, week.name)).archived, false);
 	await eve.habits.mark({ id: walk.id, day: today, count: 0 });
 
-	const open = await kal.challenges.create({ ...week, open: true });
+	const open = await kal.challenges.create({
+		...week,
+		open: true,
+		habitId: read.id,
+	});
+	assert.equal(
+		(await kal.challenges.get({ id: open.id, today })).habitId,
+		read.id,
+	);
 	const seen = await nobody.challenges.get({ id: open.id, today });
 	assert.equal(seen.creator, names.kal);
 	assert.equal(seen.habitId, null);
 	const over = await kal.challenges.create({
 		...week,
 		open: true,
+		habitId: read.id,
 		endsOn: addDays(today, -1),
 	});
 	await assert.rejects(
 		eve.challenges.join({ id: over.id, today, habitId: null }),
+		bad,
+	);
+	await assert.rejects(
+		kal.challenges.trackWith({ id: over.id, today, habitId: own.id }),
 		bad,
 	);
 	for (const gone of [id, open.id, over.id])

@@ -1,25 +1,22 @@
-import { type Day, dayIn, daysBetween } from "@nzd/db/rules";
+import { challengeDays, type Day, dayIn, daysBetween } from "@nzd/db/rules";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Back } from "@/components/back";
 import {
+	AboutChallenge,
 	JoinForm,
 	LeaveChallenge,
+	LinkedHabit,
 	LogChallenge,
 	ManageChallenge,
 } from "@/components/challenges";
 import { LocalDay } from "@/components/local-day";
 import { CopyLink } from "@/components/people";
-import { Posts } from "@/components/posts";
+import { NewPost, Posts } from "@/components/posts";
 import { buttonVariants } from "@/components/ui/button";
-import { paint, tint } from "@/lib/colors";
-import {
-	describeChallenge,
-	describeWhen,
-	isCounted,
-	people,
-} from "@/lib/describe";
-import { plural } from "@/lib/format";
+import { areaHex, paint, tint } from "@/lib/colors";
+import { describeChallenge, describeWhen, fits, people } from "@/lib/describe";
+import { dayAndYear, plural } from "@/lib/format";
 import { findMe, getDates, getTimeZone } from "@/lib/me";
 import {
 	getQueryClient,
@@ -53,46 +50,107 @@ export default async function ChallengePage({
 	const { name, about, color, creator, isMine, joined, open, members } =
 		challenge;
 	const over = today > challenge.endsOn;
-	const canLog = !over && today >= challenge.startsOn;
-	if (joined && canLog)
-		await getQueryClient().fetchQuery(trpc.tracked.queryOptions());
+	const started = today >= challenge.startsOn;
+	const canPost = joined && started && !over;
+	const { habits, areas } = me
+		? await getQueryClient().fetchQuery(trpc.tracked.queryOptions())
+		: { habits: [], areas: [] };
+	const habit = habits.find((h) => h.id === challenge.habitId);
+
+	const facts = [
+		["How often", describeChallenge(challenge)],
+		[
+			"Dates",
+			dates.range(
+				dates.shortDay(challenge.startsOn),
+				dayAndYear(challenge.endsOn, today, dates),
+			),
+		],
+		["Started by", isMine ? "You" : creator],
+		["Who can join", open ? "Anyone" : "Invited people"],
+	];
+	/** Only in view for whoever's still deciding. Once you're in, you know what it's about. */
+	const details = (
+		<div>
+			{about && (
+				<div className="mb-3">
+					<h3 className="text-(--soft)! font-normal! text-base tracking-normal!">
+						Goal
+					</h3>
+					<p className="wrap-anywhere mt-1 font-semibold text-xl leading-snug">
+						{about}
+					</p>
+				</div>
+			)}
+			<dl>
+				{facts.map(([label, value]) => (
+					<div
+						key={label}
+						className="flex justify-between gap-6 border-b py-2.5 last:border-0"
+					>
+						<dt className="shrink-0 text-(--soft)">{label}</dt>
+						<dd className="wrap-anywhere text-right font-semibold">{value}</dd>
+					</div>
+				))}
+			</dl>
+			{habit && (
+				<LinkedHabit
+					id={id}
+					habitId={habit.id}
+					today={today}
+					over={over}
+					habits={habits
+						.filter((h) => h === habit || fits(h, challenge))
+						.map((h) => ({
+							id: h.id,
+							name: h.name,
+							color: areaHex(areas.find((a) => a.id === h.areaId)),
+							days: challengeDays(challenge, h, today).length,
+						}))}
+				/>
+			)}
+		</div>
+	);
 
 	return (
 		<>
 			<LocalDay today={today} signedIn={!!me} />
-			{me && <Back href="/app/challenges">All challenges</Back>}
-			<section className="tile mt-5 sm:p-8!" style={tint(paint(color))}>
-				<h1 className="wrap-anywhere">{name}</h1>
-				<p className="mt-2 text-lg">
-					{describeChallenge(challenge)}.{" "}
-					{describeWhen(challenge, today, dates)}.
-				</p>
-				{about && <p className="wrap-anywhere mt-4 text-lg">{about}</p>}
-				<p className="mt-4">
-					Started by {isMine ? "you" : creator}.{" "}
-					{open
-						? `Anyone can ${over ? "see it" : "join"}.`
-						: "Only invited people can see it."}
-				</p>
-				{canLog && challenge.habitId && (
-					<HydrateClient>
-						<LogChallenge
-							id={id}
-							open={open}
-							habitId={challenge.habitId}
-							name={name}
-							today={today}
-						/>
-					</HydrateClient>
-				)}
+			{me && (
+				<div className="flex flex-wrap items-end justify-between gap-2">
+					<Back href="/app/challenges">All challenges</Back>
+					<div className="flex gap-2">
+						{open && !over && <CopyLink path={`/challenges/${id}`} icon />}
+						{joined && <AboutChallenge>{details}</AboutChallenge>}
+					</div>
+				</div>
+			)}
+			<section
+				className="tile mt-5 grid items-start gap-x-12 gap-y-5 sm:p-8! md:has-[ol]:grid-cols-2"
+				style={tint(paint(color))}
+			>
+				<div>
+					<h1 className="wrap-anywhere">{name}</h1>
+					<p className="mt-2 text-lg">
+						{describeWhen(challenge, today, dates)}
+					</p>
+				</div>
+				{joined
+					? started && (
+							<HydrateClient>
+								<LogChallenge challenge={challenge} today={today} />
+							</HydrateClient>
+						)
+					: details}
 				{!over && !joined && (
-					<div className="mt-7">
+					<div>
 						{me ? (
 							<JoinForm
 								id={id}
 								name={name}
 								today={today}
-								habits={await fitting(challenge)}
+								habits={habits
+									.filter((h) => fits(h, challenge))
+									.map(({ id, name }) => ({ id, name }))}
 							/>
 						) : (
 							<Link href="/sign-up" className={buttonVariants()}>
@@ -105,17 +163,14 @@ export default async function ChallengePage({
 						</p>
 					</div>
 				)}
-				{open && !over && (
-					<div className="mt-5">
-						<CopyLink path={`/challenges/${id}`} />
-					</div>
-				)}
 			</section>
 
 			<Leaderboard challenge={challenge} today={today} />
 
-			{challenge.posts.length > 0 && (
-				<Posts posts={challenge.posts} isMine={isMine} />
+			{(canPost || challenge.posts.length > 0) && (
+				<Posts posts={challenge.posts} isMine={isMine}>
+					{canPost && <NewPost id={id} open={open} today={today} />}
+				</Posts>
 			)}
 
 			{isMine && (
@@ -135,21 +190,6 @@ export default async function ChallengePage({
 	);
 }
 
-/** The visitor's own habits that could be ticked for it. */
-async function fitting({ kind, target, period }: Challenge) {
-	const { habits } = await getQueryClient().fetchQuery(
-		trpc.tracked.queryOptions(),
-	);
-	return habits
-		.filter(
-			(h) =>
-				!h.archived &&
-				h.kind === kind &&
-				(!isCounted({ kind, target, period }) || isCounted(h)),
-		)
-		.map(({ id, name }) => ({ id, name }));
-}
-
 /** Everyone who signed up, the most days first. Equal scores share a place. */
 async function Leaderboard({
 	challenge,
@@ -159,7 +199,7 @@ async function Leaderboard({
 	today: Day;
 }) {
 	const { members, total, startsOn, endsOn, color } = challenge;
-	const { shortDay } = await getDates();
+	const { shortDay, range } = await getDates();
 	const length = daysBetween(startsOn, endsOn) + 1;
 	const gone = Math.min(length, Math.max(0, daysBetween(startsOn, today) + 1));
 	const top = members[0]?.days.length ?? 0;
@@ -218,7 +258,7 @@ async function Leaderboard({
 			</ol>
 			{today <= endsOn && members.length > 0 && gone > 0 && (
 				<p className="mt-5 text-muted-foreground text-sm">
-					Each bar runs from {shortDay(startsOn)} to {shortDay(endsOn)}. It
+					Each bar covers {range(shortDay(startsOn), shortDay(endsOn))}. It
 					counts what people log themselves
 					{challenge.kind === "stop" &&
 						", and a clean day counts once it’s over"}
