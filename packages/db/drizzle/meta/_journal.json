@@ -64,6 +64,20 @@
       "when": 1798217332142,
       "tag": "0008_peaceful_wendigo",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798271578246,
+      "tag": "0009_dapper_dakota_north",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798272604110,
+      "tag": "0010_complex_bullseye",
+      "breakpoints": true
     }
   ]
 }

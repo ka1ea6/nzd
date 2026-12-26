@@ -46,6 +46,8 @@ export const MAX_WEIGHT = 5;
 /** The longest a challenge can run, in days. */
 export const MAX_DURATION = 366;
 export const FIRST_DAY: Day = "2000-01-01";
+/** The most milestones a goal can have, with its finish line. */
+export const MAX_MILESTONES = 30;
 
 export type Schedule = {
 	kind: Kind;
@@ -389,6 +391,23 @@ export function doneByDay({ habits, wins }: History, areaId?: string | null) {
 	for (const w of wins) if (here(w)) add(w.day);
 	return done;
 }
+
+type Goal<M> = { name: string | null; milestones: readonly M[] };
+
+/** A goal's last milestone, unless it's open-ended: those have a name of their own. */
+export const finishLine = <M>({ name, milestones }: Goal<M>) =>
+	name === null ? milestones.at(-1) : undefined;
+
+/**
+ * The milestone a goal is on: the first that isn't reached. None once the finish line is, even if
+ * one before it was skipped.
+ */
+export const nextMilestone = <M extends { reachedOn: Day | null }>(
+	goal: Goal<M>,
+) =>
+	finishLine(goal)?.reachedOn
+		? undefined
+		: goal.milestones.find((m) => !m.reachedOn);
 
 type Steps = Record<Day, { forward: number; back: number }>;
 

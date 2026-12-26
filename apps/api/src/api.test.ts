@@ -286,6 +286,126 @@ test("a plan counts for nothing until it's done, then it's a one-off", async () 
 	await kal.plans.remove({ id: weekly.id });
 });
 
+test("a goal is reached a milestone at a time, and each one is a one-off", async () => {
+	const no = { code: "NOT_FOUND" };
+	await kal.areas.add({ name: "Running", color: "green" });
+	const inArea = (await kal.tracked()).areas.find((a) => a.name === "Running");
+	const areaId = inArea?.id ?? "";
+	const goal = { name: null, start: "Can't  run", aimFor: addDays(today, 90) };
+	const wanted = {
+		...goal,
+		areaId,
+		startedOn: today,
+		milestones: ["Run 1 km", "Run 5 km", "Run a 10K"],
+	};
+	const before = (await kal.tracked()).wins.length;
+	await assert.rejects(eve.goals.add(wanted), no);
+	await assert.rejects(kal.goals.add({ ...wanted, milestones: [] }), {
+		code: "BAD_REQUEST",
+	});
+	await kal.goals.add(wanted);
+	const get = async () => {
+		const [found] = (await kal.tracked()).goals;
+		assert.ok(found);
+		return found;
+	};
+	const { id, start, milestones } = await get();
+	assert.equal(start, "Can't run");
+	assert.deepEqual(
+		milestones.map((m) => m.text),
+		wanted.milestones,
+	);
+	assert.equal((await kal.tracked()).wins.length, before); // counts for nothing yet
+
+	const [first, second, last] = milestones.map((m) => m.id);
+	assert.ok(first && second && last);
+	const yesterday = addDays(today, -1);
+	const winId = await kal.goals.reach({ id: first, day: yesterday });
+	await assert.rejects(kal.goals.reach({ id: first, day: today }), no); // only once
+	assert.deepEqual(
+		(await kal.tracked()).wins.find((w) => w.id === winId),
+		{ id: winId, areaId, day: yesterday, text: "Run 1 km" },
+	);
+	assert.equal((await get()).milestones[0]?.reachedOn, yesterday);
+	await kal.wins.remove({ id: winId });
+	assert.equal((await get()).milestones[0]?.winId, null); // open again
+	const again = await kal.goals.reach({ id: first, day: today });
+
+	// Nobody else can see it or change it.
+	const mine = await kal.tracked();
+	const edited = { ...goal, id, milestones: [{ id: last, text: "x" }] };
+	await assert.rejects(eve.goals.update(edited), no);
+	await assert.rejects(eve.goals.reach({ id: second, day: today }), no);
+	await eve.goals.remove({ id });
+	assert.deepEqual((await eve.tracked()).goals, []);
+	await kal.shares.setLink({ what: { areaId }, on: true });
+	const { link } = await kal.shares.get({ areaId });
+	const seen = JSON.stringify(
+		await caller(null).shares.view({ id: link ?? "" }),
+	);
+	assert.ok(seen.includes("Run 1 km")); // it's a one-off now
+	for (const secret of ["Run 5 km", "Run a 10K", "Can't run"])
+		assert.ok(!seen.includes(secret), secret);
+	// Someone else's milestone can't be moved into your own goal.
+	await eve.goals.add({ ...wanted, areaId: null });
+	const [eves] = (await eve.tracked()).goals;
+	assert.ok(eves);
+	await assert.rejects(eve.goals.update({ ...edited, id: eves.id }), no);
+	await eve.goals.remove({ id: eves.id });
+	assert.deepEqual(await kal.tracked(), mine);
+
+	// One is taken out, one put in, and what was reached stays reached.
+	await kal.goals.update({
+		...goal,
+		id,
+		aimFor: null,
+		milestones: [
+			{ id: first, text: "Run 1 km" },
+			{ text: "Run 8 km" },
+			{ id: last, text: "Run 10 km" },
+		],
+	});
+	const after = await get();
+	assert.equal(after.aimFor, null);
+	assert.deepEqual(
+		after.milestones.map((m) => [m.text, m.winId]),
+		[
+			["Run 1 km", again],
+			["Run 8 km", null],
+			["Run 10 km", null],
+		],
+	);
+
+	// Made open-ended, it can have any number of milestones. With a finish line it needs that one.
+	const all = after.milestones.map(({ id, text }) => ({ id, text }));
+	const open = { ...goal, id, name: "Keep running", milestones: all };
+	await kal.goals.update(open);
+	assert.equal((await get()).name, "Keep running");
+	assert.equal((await get()).milestones[0]?.winId, again);
+	await assert.rejects(
+		kal.goals.update({ ...open, name: null, milestones: [] }),
+		{ code: "BAD_REQUEST" },
+	);
+	await eve.goals.add({
+		...wanted,
+		areaId: null,
+		name: "Learn piano",
+		milestones: [],
+	});
+	const [piano] = (await eve.tracked()).goals;
+	assert.deepEqual([piano?.name, piano?.milestones], ["Learn piano", []]);
+	await eve.goals.remove({ id: piano?.id ?? "" });
+
+	// It outlives its area, and what was reached outlives it.
+	await kal.areas.remove({ id: areaId });
+	assert.equal((await get()).areaId, null);
+	await kal.goals.remove({ id });
+	const { goals, wins } = await kal.tracked();
+	assert.deepEqual(goals, []);
+	assert.ok(wins.some((w) => w.id === again));
+	await kal.wins.remove({ id: again });
+});
+
 test("nobody can reach someone else's data", async () => {
 	const mine = await kal.tracked();
 	const { id } = await habit(kal, "Read");

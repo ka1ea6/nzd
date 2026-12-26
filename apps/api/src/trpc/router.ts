@@ -3,6 +3,7 @@ import { canMail } from "../mail.ts";
 import { protectedProcedure, publicProcedure, router } from "./init.ts";
 import { areasRouter } from "./routers/areas.ts";
 import { challengesRouter } from "./routers/challenges.ts";
+import { goalsRouter } from "./routers/goals.ts";
 import { habitsRouter } from "./routers/habits.ts";
 import { plansRouter } from "./routers/plans.ts";
 import { remindersRouter } from "./routers/reminders.ts";
@@ -26,6 +27,7 @@ export const appRouter = router({
 	habits: habitsRouter,
 	wins: winsRouter,
 	plans: plansRouter,
+	goals: goalsRouter,
 	reminders: remindersRouter,
 	shares: sharesRouter,
 	challenges: challengesRouter,

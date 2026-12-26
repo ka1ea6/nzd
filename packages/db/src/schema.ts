@@ -135,6 +135,47 @@ export const plan = pgTable(
 	(t) => [index("plan_user_day_idx").on(t.userId, t.day)],
 );
 
+/**
+ * Somewhere to get to from where you are now. Its last milestone is the finish line, and names it,
+ * unless it's open-ended.
+ */
+export const goal = pgTable(
+	"goal",
+	{
+		id: id(),
+		userId: userId(),
+		areaId: areaId(),
+		/** What an open-ended goal is called. Null if there's a finish line. */
+		name: text(),
+		/** Where they were when they set out, in their words. */
+		start: text().notNull(),
+		startedOn: date().notNull(),
+		/** When they'd like to finish. Nothing happens if it passes. */
+		aimFor: date(),
+		createdAt: createdAt(),
+	},
+	(t) => [index("goal_user_idx").on(t.userId)],
+);
+
+/** A step on the way to a goal. Reaching it makes a `win`, and removing that opens it again. */
+export const milestone = pgTable(
+	"milestone",
+	{
+		id: id(),
+		goalId: uuid()
+			.notNull()
+			.references(() => goal.id, { onDelete: "cascade" }),
+		/** Its place on the way, from 0. */
+		position: integer().notNull(),
+		text: text().notNull(),
+		/** The one-off it became. Null until it's reached. */
+		winId: uuid()
+			.unique()
+			.references(() => win.id, { onDelete: "set null" }),
+	},
+	(t) => [index("milestone_goal_idx").on(t.goalId)],
+);
+
 /** Days a habit is on hold, both ends included. No `until` means until it's resumed. */
 export const habitPause = pgTable(
 	"habit_pause",

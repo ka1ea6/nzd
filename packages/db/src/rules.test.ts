@@ -12,9 +12,11 @@ import {
 	due,
 	type Entries,
 	ethiopianMonth,
+	finishLine,
 	habitRecord,
 	isDay,
 	isPlannedOn,
+	nextMilestone,
 	type Pause,
 	periodEnd,
 	periodStart,
@@ -417,4 +419,22 @@ test("a plan that repeats comes round again once it's done, and never piles up",
 	assert.deepEqual(days(plan("2026-12-30", null)), ["2026-12-30"]);
 	assert.deepEqual(days(plan("2026-12-31", "month")), ["2026-12-31"]);
 	assert.equal(days(plan("2027-01-05", "day")).length, 9);
+});
+
+test("a goal is on its first open milestone, and done at the finish line", () => {
+	const goal = (name: string | null, reached: boolean[]) => ({
+		name,
+		milestones: reached.map((yes, n) => ({ n, reachedOn: yes ? T : null })),
+	});
+	const at = (...reached: boolean[]) => nextMilestone(goal(null, reached))?.n;
+	assert.equal(at(false, false), 0);
+	assert.equal(at(true, false, false), 1);
+	assert.equal(at(false, true, false), 0); // one was opened again
+	assert.equal(at(true, true), undefined);
+	assert.equal(at(false, true), undefined); // finished anyway
+	// One that's open-ended has no finish line, so its last milestone is like any other.
+	assert.equal(finishLine(goal(null, [true, false]))?.n, 1);
+	assert.equal(finishLine(goal("Piano", [true, false])), undefined);
+	assert.equal(nextMilestone(goal("Piano", [false, true]))?.n, 0);
+	assert.equal(nextMilestone(goal("Piano", [])), undefined);
 });
