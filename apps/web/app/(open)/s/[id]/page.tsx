@@ -6,7 +6,7 @@ import {
 	doneByDay,
 	habitRecord,
 } from "@nzd/db/rules";
-import type { Metadata } from "next";
+import type { Metadata, ResolvingMetadata } from "next";
 import Link from "next/link";
 import { Year } from "@/components/calendar";
 import { Live } from "@/components/live";
@@ -30,23 +30,37 @@ import { findMe, getDates, getTimeZone } from "@/lib/me";
 import { getQueryClient, orNotFound, trpc } from "@/lib/trpc/server";
 import type { Habit } from "@/lib/types";
 
-export const metadata: Metadata = {
-	title: "Shared progress",
-	robots: { index: false },
-};
-
-/** Someone's area or habit, to look at. The id is a public link's secret, or the share's own id. */
-export default async function SharedPage({
-	params,
-	searchParams,
-}: {
+type Props = {
 	params: Promise<{ id: string }>;
 	searchParams: Promise<{ year?: string }>;
-}) {
-	const { id } = await params;
-	const share = await getQueryClient()
+};
+
+const getShare = (id: string) =>
+	getQueryClient()
 		.fetchQuery(trpc.shares.view.queryOptions({ id }))
 		.catch(orNotFound);
+
+/** Its name is only for link previews. The tab's title stays general. */
+export async function generateMetadata(
+	{ params }: Props,
+	parent: ResolvingMetadata,
+): Promise<Metadata> {
+	const { data, isArea, owner } = await getShare((await params).id);
+	return {
+		title: "Shared progress",
+		robots: { index: false },
+		openGraph: {
+			...(await parent).openGraph, // the picture, which would be lost otherwise
+			title: (isArea ? data.areas : data.habits)[0]?.name,
+			description: `See how it’s going for ${owner}.`,
+		},
+	};
+}
+
+/** Someone's area or habit, to look at. The id is a public link's secret, or the share's own id. */
+export default async function SharedPage({ params, searchParams }: Props) {
+	const { id } = await params;
+	const share = await getShare(id);
 	const [me, tz, dates] = await Promise.all([
 		findMe(),
 		getTimeZone(),

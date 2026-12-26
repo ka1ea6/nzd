@@ -1,5 +1,5 @@
 import { challengeDays, type Day, dayIn, daysBetween } from "@nzd/db/rules";
-import type { Metadata } from "next";
+import type { Metadata, ResolvingMetadata } from "next";
 import Link from "next/link";
 import { Back } from "@/components/back";
 import {
@@ -28,16 +28,36 @@ import {
 import type { Challenge } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = {
-	title: "Challenge",
-	robots: { index: false },
-};
+type Props = { params: Promise<{ id: string }> };
 
-export default async function ChallengePage({
-	params,
-}: {
-	params: Promise<{ id: string }>;
-}) {
+const getChallenge = async (id: string) =>
+	getQueryClient()
+		.fetchQuery(
+			trpc.challenges.get.queryOptions({
+				id,
+				today: dayIn(await getTimeZone()),
+			}),
+		)
+		.catch(orNotFound);
+
+/** Its name is only for link previews. The tab's title stays general. */
+export async function generateMetadata(
+	{ params }: Props,
+	parent: ResolvingMetadata,
+): Promise<Metadata> {
+	const challenge = await getChallenge((await params).id);
+	return {
+		title: "Challenge",
+		robots: { index: false },
+		openGraph: {
+			...(await parent).openGraph, // the picture, which would be lost otherwise
+			title: challenge.name,
+			description: `${describeChallenge(challenge)}. Started by ${challenge.creator}.`,
+		},
+	};
+}
+
+export default async function ChallengePage({ params }: Props) {
 	const { id } = await params;
 	const [me, tz, dates] = await Promise.all([
 		findMe(),
@@ -45,9 +65,7 @@ export default async function ChallengePage({
 		getDates(),
 	]);
 	const today = dayIn(tz);
-	const challenge = await getQueryClient()
-		.fetchQuery(trpc.challenges.get.queryOptions({ id, today }))
-		.catch(orNotFound);
+	const challenge = await getChallenge(id);
 	const { name, about, color, creator, isMine, joined, open, members } =
 		challenge;
 	const over = today > challenge.endsOn;
