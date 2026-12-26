@@ -1,6 +1,13 @@
+import { Collapsible } from "@base-ui/react/collapsible";
 import { addDays, type Day, FIRST_DAY, periodStart } from "@nzd/db/rules";
-import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import {
+	ChevronDownIcon,
+	ChevronLeftIcon,
+	ChevronRightIcon,
+} from "lucide-react";
 import Link from "next/link";
+import { DayPicker } from "@/components/date-field";
+import { buttonVariants } from "@/components/ui/button";
 import { ring } from "@/lib/colors";
 import { type Dates, dayHref, signed } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -112,57 +119,117 @@ function DayRing({
 }
 
 /** The week being looked at, with a way to the days around it. */
-export function Week(props: Shared & Planning & { day: Day }) {
+function Week(props: Shared & Planning & { day: Day }) {
 	const { day, today, start, mark, dates, planned } = props;
 	const monday = periodStart(day, "week");
 	const step = "mb-6 grid h-11 w-7 shrink-0 place-items-center rounded-lg";
 	return (
-		<nav aria-label="Days" className="flex items-end gap-1">
-			{day > FIRST_DAY ? (
+		<nav aria-label="Days">
+			<div className="mb-3 flex justify-center">
+				<DayPicker
+					day={day}
+					today={today}
+					start={start}
+					mark={mark}
+					// What's behind you is either done or on today's list.
+					planned={(d) => (d > today ? planned(d) : 0)}
+				/>
+			</div>
+			<div className="flex items-end gap-1">
+				{day > FIRST_DAY ? (
+					<Link
+						href={dayHref(addDays(day, -1), today)}
+						aria-label="Day before"
+						className={step}
+					>
+						<ChevronLeftIcon className="size-5" />
+					</Link>
+				) : (
+					<span className={step} />
+				)}
+				<ol className="grid flex-1 grid-cols-7 gap-1.5">
+					{Array.from({ length: 7 }, (_, i) => {
+						const d = addDays(monday, i);
+						const counts = d <= today && (d >= start || d === day);
+						return (
+							<li key={d} className="text-center text-sm">
+								<span
+									aria-hidden="true"
+									className={cn(
+										"mb-1 block text-muted-foreground",
+										d === today && "font-bold text-foreground",
+									)}
+								>
+									{dates.weekday(d).slice(0, 1)}
+								</span>
+								<DayRing d={d} {...props} />
+								<span
+									aria-hidden="true"
+									className="mt-1 block h-5 font-semibold"
+								>
+									{counts && signed(mark(d).score ?? 0)}
+									{d > today && planned(d) > 0 && (
+										<span className="mx-auto mt-1.5 block size-1.5 rounded-full bg-foreground" />
+									)}
+								</span>
+							</li>
+						);
+					})}
+				</ol>
 				<Link
-					href={dayHref(addDays(day, -1), today)}
-					aria-label="Day before"
+					href={dayHref(addDays(day, 1), today)}
+					aria-label="Day after"
 					className={step}
 				>
-					<ChevronLeftIcon className="size-5" />
+					<ChevronRightIcon className="size-5" />
 				</Link>
-			) : (
-				<span className={step} />
-			)}
-			<ol className="grid flex-1 grid-cols-7 gap-1.5">
-				{Array.from({ length: 7 }, (_, i) => {
-					const d = addDays(monday, i);
-					const counts = d <= today && (d >= start || d === day);
-					return (
-						<li key={d} className="text-center text-sm">
-							<span
-								aria-hidden="true"
-								className={cn(
-									"mb-1 block text-muted-foreground",
-									d === today && "font-bold text-foreground",
-								)}
-							>
-								{dates.weekday(d).slice(0, 1)}
-							</span>
-							<DayRing d={d} {...props} />
-							<span aria-hidden="true" className="mt-1 block h-5 font-semibold">
-								{counts && signed(mark(d).score ?? 0)}
-								{d > today && planned(d) > 0 && (
-									<span className="mx-auto mt-1.5 block size-1.5 rounded-full bg-foreground" />
-								)}
-							</span>
-						</li>
-					);
-				})}
-			</ol>
-			<Link
-				href={dayHref(addDays(day, 1), today)}
-				aria-label="Day after"
-				className={step}
-			>
-				<ChevronRightIcon className="size-5" />
-			</Link>
+			</div>
 		</nav>
+	);
+}
+
+/** The day being looked at and how it's going, that opens its week. Today's starts out closed. */
+export function DayAndWeek({
+	children,
+	...props
+}: React.ComponentProps<typeof Week> & {
+	/** What goes beside the day. */
+	children?: React.ReactNode;
+}) {
+	const { day, today, dates, mark } = props;
+	const { label, colors, score = 0 } = mark(day);
+	const counts = day <= today;
+	return (
+		<Collapsible.Root defaultOpen={day !== today}>
+			<div className="flex flex-wrap items-center justify-between gap-2.5 sm:justify-start">
+				<Collapsible.Trigger
+					className={buttonVariants({
+						variant: "outline",
+						size: "sm",
+						className: cn("rounded-full", counts && "gap-2 pl-1"),
+					})}
+				>
+					{counts && (
+						<span
+							aria-hidden="true"
+							className="day-ring w-7! p-[3px]!"
+							style={{ background: colors ? ring(colors) : "var(--line)" }}
+						>
+							<span className="text-foreground text-xs!">{signed(score)}</span>
+						</span>
+					)}
+					{dates.longDay(day)}
+					<span className="sr-only">{counts && `: ${label}`}, its week</span>
+					<ChevronDownIcon className="transition-transform duration-300 group-data-panel-open/button:rotate-180 motion-reduce:transition-none" />
+				</Collapsible.Trigger>
+				{children}
+			</div>
+			<Collapsible.Panel className="h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-300 ease-in-out data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none">
+				<div className="max-w-[25rem] pt-5">
+					<Week {...props} />
+				</div>
+			</Collapsible.Panel>
+		</Collapsible.Root>
 	);
 }
 

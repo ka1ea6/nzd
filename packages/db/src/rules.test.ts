@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
 	addDays,
+	areaAsHabit,
 	areaStreak,
 	challengeDays,
 	challengeTotal,
@@ -17,6 +18,7 @@ import {
 	habitRecord,
 	isDay,
 	isPlannedOn,
+	isSafe,
 	nextMilestone,
 	type Pause,
 	periodEnd,
@@ -139,20 +141,33 @@ test("areas: habits and one-offs both feed the streak; slips and clean days don'
 	});
 	const tracked = {
 		habits: [
-			habit("keep", on("2026-12-08")),
-			habit("stop", on("2026-12-02")),
+			habit("keep", ago(2, 4)),
+			habit("stop", ago(3)),
 			habit("keep", ago(0), "work"),
 		],
-		wins: [{ areaId: "health", day: "2026-12-16" }],
+		wins: [{ areaId: "health", day: addDays(T, -1) }],
 	};
 	assert.equal(areaStreak(tracked, "health", T), 2);
 	assert.equal(areaStreak(tracked, "work", T), 1);
+	assert.equal(isSafe(areaAsHabit(tracked, "health"), T), false); // nothing yet today
+	assert.equal(isSafe(areaAsHabit(tracked, "work"), T), true);
 	assert.deepEqual(doneByDay(tracked, null), {}); // everything is in an area
 	assert.deepEqual(Object.keys(doneByDay(tracked)).sort(), [
-		"2026-12-08",
-		"2026-12-16",
+		"2026-12-20",
+		"2026-12-22",
+		"2026-12-23",
 		T,
 	]);
+});
+
+test("a streak is safe once the target is hit, or while the limit isn't passed", () => {
+	const safe = (schedule: Schedule, entries: Entries) =>
+		isSafe({ ...schedule, entries, pauses: [] }, T);
+	assert.equal(safe(keep(2, "week"), ago(0)), false);
+	assert.equal(safe(keep(2, "week"), ago(0, 1)), true);
+	assert.equal(safe(stop(0, "day", T), {}), true);
+	assert.equal(safe(stop(0, "day", T), { [T]: 1 }), false);
+	assert.equal(safe(stop(2, "week", T), { [T]: 2 }), true);
 });
 
 test("steps: a habit moves the day by its weight once, and slips take it back", () => {

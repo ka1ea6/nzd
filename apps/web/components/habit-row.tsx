@@ -1,8 +1,9 @@
-import { type Day, MAX_COUNT } from "@nzd/db/rules";
+import { type Day, habitStreak, isSafe, MAX_COUNT } from "@nzd/db/rules";
 import { CheckIcon, MinusIcon, PlusIcon } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Flame } from "@/components/streak";
 import { Button } from "@/components/ui/button";
-import { isCounted } from "@/lib/describe";
+import { describeStreak, isCounted } from "@/lib/describe";
 import type { Habit } from "@/lib/types";
 import { useTrack } from "@/lib/use-track";
 import { cn } from "@/lib/utils";
@@ -108,6 +109,16 @@ export function HabitControl({
 	);
 }
 
+/** A habit's streak as it stood on a day. */
+export const HabitFlame = ({ habit, day }: { habit: Habit; day: Day }) => (
+	<Flame
+		run={habitStreak(habit, day)}
+		period={habit.period}
+		safe={isSafe(habit, day)}
+		label={describeStreak(habit, day)}
+	/>
+);
+
 /** A habit in its area's folder. */
 export function HabitRow({ habit, day }: { habit: Habit; day: Day }) {
 	const { mark } = useTrack();
@@ -125,7 +136,8 @@ export function HabitRow({ habit, day }: { habit: Habit; day: Day }) {
 					onClick={() => mark.mutate({ id, day, count: count ? 0 : 1 })}
 					className={rowClass}
 				>
-					<span className="wrap-anywhere min-w-0">{name}</span>
+					<span className="wrap-anywhere min-w-0 flex-1">{name}</span>
+					<HabitFlame habit={habit} day={day} />
 					<Circle filled={count > 0}>{count > 0 && <CheckIcon />}</Circle>
 				</button>
 			</li>
@@ -137,6 +149,7 @@ export function HabitRow({ habit, day }: { habit: Habit; day: Day }) {
 				<span className="wrap-anywhere">{name}</span>
 				{isStop && count > 0 && <SlipNote key={day} habit={habit} day={day} />}
 			</div>
+			<HabitFlame habit={habit} day={day} />
 			<HabitControl habit={habit} day={day} />
 		</li>
 	);

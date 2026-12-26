@@ -92,7 +92,7 @@ export function AreaDetails({
 				{area && (
 					<h2 className="mt-6 text-3xl!">
 						{streak > 0
-							? `${plural(streak, "week")} in a row`
+							? `${plural(streak, "day")} in a row`
 							: "No run right now"}
 					</h2>
 				)}

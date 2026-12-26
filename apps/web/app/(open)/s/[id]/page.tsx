@@ -90,7 +90,7 @@ export default async function SharedPage({
 					<>
 						<h2 className="mt-9 text-3xl!">
 							{streak > 0
-								? `${plural(streak, "week")} in a row`
+								? `${plural(streak, "day")} in a row`
 								: "No run right now"}
 						</h2>
 						<p className="mt-2 text-lg">

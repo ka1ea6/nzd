@@ -513,19 +513,28 @@ export function weakWeekday(habit: Tracked, from: Day, to: Day) {
 	return most >= 3 && most * 7 >= all * 1.5 ? misses.indexOf(most) : null;
 }
 
-/** Weeks in a row with at least one thing done in the area, whether a habit or a one-off. */
+/** An area as a habit of its own: at least one thing done in it a day, whether a habit or a one-off. */
+export const areaAsHabit = (history: History, areaId: string): Tracked => ({
+	kind: "keep",
+	target: 1,
+	period: "day",
+	since: null,
+	entries: doneByDay(history, areaId),
+	pauses: [],
+});
+
+/** Days in a row with something done in the area. */
 export const areaStreak = (history: History, areaId: string, day: Day) =>
-	habitStreak(
-		{
-			kind: "keep",
-			target: 1,
-			period: "week",
-			since: null,
-			entries: doneByDay(history, areaId),
-			pauses: [],
-		},
-		day,
-	);
+	habitStreak(areaAsHabit(history, areaId), day);
+
+/** Whether the streak is safe for now: the target's already hit this period, or the limit isn't passed. */
+export const isSafe = (habit: Tracked, day: Day) =>
+	habit.kind === "keep"
+		? countIn(habit, day) >= habit.target
+		: countIn(habit, day) <= habit.target;
+
+/** The runs of days without a zero that earn a badge. */
+export const BADGES = [3, 7, 14, 30, 60, 100, 200, 365, 500, 1000] as const;
 
 /**
  * What a challenge asks for. keep: every day (`target` times that day) or `target` days a week.

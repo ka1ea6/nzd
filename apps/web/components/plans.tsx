@@ -15,7 +15,7 @@ import { CheckIcon, ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Back } from "@/components/back";
-import { Week } from "@/components/calendar";
+import { DayAndWeek } from "@/components/calendar";
 import { DateField } from "@/components/date-field";
 import { Cards, Pills } from "@/components/fields";
 import { Circle } from "@/components/habit-row";
@@ -428,17 +428,14 @@ export function DayToCome({
 	const away = daysBetween(today, day);
 	return (
 		<>
-			<div className="grid items-end gap-x-12 gap-y-6 pt-4 md:grid-cols-[1fr_25rem] md:pt-8">
-				<div>
-					<div className="mb-5">
-						<Back />
-					</div>
-					<h1>{away === 1 ? "Tomorrow" : `In ${plural(away, "day")}`}</h1>
-					<p className="mt-3 text-lg text-muted-foreground leading-snug">
-						{dates.longDay(day)}
-					</p>
+			<div className="pt-4 md:pt-8">
+				<div className="mb-5">
+					<Back />
 				</div>
-				<Week
+				<h1 className="mb-4">
+					{away === 1 ? "Tomorrow" : `In ${plural(away, "day")}`}
+				</h1>
+				<DayAndWeek
 					{...dayCalendar(data, joined, today)}
 					day={day}
 					dates={dates}

@@ -32,7 +32,7 @@ const example = [
 	{
 		name: "Health",
 		color: "green",
-		streak: "6 weeks in a row",
+		streak: "15 days in a row",
 		steps: [
 			{ name: "Go for a walk", about: "12 days in a row", done: true },
 			{ name: "Gym", about: "2 of 3 this week" },
@@ -43,7 +43,7 @@ const example = [
 	{
 		name: "Side hustle",
 		color: "yellow",
-		streak: "3 weeks in a row",
+		streak: "4 days in a row",
 		steps: [
 			{ name: "Ship one thing", about: "5 of 8 this month" },
 			{ name: "Email a customer", about: "Twice a week" },

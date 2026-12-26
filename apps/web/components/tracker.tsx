@@ -2,10 +2,13 @@
 
 import { Collapsible } from "@base-ui/react/collapsible";
 import {
+	areaAsHabit,
 	type Day,
 	dayStreaks,
 	doneByDay,
 	due,
+	habitStreak,
+	isSafe,
 	type Kind,
 	nextMilestone,
 	stepsByDay,
@@ -16,13 +19,14 @@ import Link from "next/link";
 import { useState } from "react";
 import { AreaForm } from "@/components/area-form";
 import { Back } from "@/components/back";
-import { Week } from "@/components/calendar";
+import { DayAndWeek } from "@/components/calendar";
 import { MyChallenges } from "@/components/challenges";
 import { NextMilestoneRow } from "@/components/goals";
 import { HabitForm } from "@/components/habit-form";
 import { HabitRow } from "@/components/habit-row";
 import { Plans, plannedOn } from "@/components/plans";
 import { Sheet } from "@/components/reveal";
+import { Flame, StreakButton } from "@/components/streak";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { WinForm, WinLine, WinRow } from "@/components/wins";
 import { areaHex, tint } from "@/lib/colors";
@@ -86,9 +90,10 @@ export function Tracker({
 	};
 	const close = () => setOpen(false);
 
-	const count = doneByDay(data)[day] ?? 0;
+	const done = doneByDay(data);
+	const count = done[day] ?? 0;
 	const steps = stepsByDay(data)[day];
-	const run = dayStreaks(new Set(Object.keys(doneByDay(data))), today).current;
+	const { current, longest } = dayStreaks(new Set(Object.keys(done)), today);
 	// Nothing added or logged yet.
 	const isNew =
 		isToday &&
@@ -97,6 +102,14 @@ export function Tracker({
 		!data.wins.length &&
 		!data.plans.length &&
 		!data.goals.length;
+
+	const hint = isNew
+		? "Name one part of your life. It gets its own colour and its own streak."
+		: !count
+			? !isToday && "If you did something and forgot to log it, add it below."
+			: steps?.back
+				? `${steps.forward} forward, ${steps.back} back.`
+				: null;
 
 	// Archived habits still show on the days they were done.
 	const habits = data.habits.filter(
@@ -133,6 +146,7 @@ export function Tracker({
 			inside
 				.filter((h) => h.kind === kind)
 				.map((habit) => <HabitRow key={habit.id} habit={habit} day={day} />);
+		const asHabit = area && areaAsHabit(data, area.id);
 		return (
 			<Collapsible.Root
 				key={areaId}
@@ -141,7 +155,14 @@ export function Tracker({
 			>
 				<h2>
 					<Collapsible.Trigger className="group flex min-h-16 w-full items-center justify-between gap-3 px-5 text-left">
-						<span className="wrap-anywhere">{name}</span>
+						<span className="wrap-anywhere min-w-0 flex-1">{name}</span>
+						{asHabit && (
+							<Flame
+								run={habitStreak(asHabit, day)}
+								period="day"
+								safe={isSafe(asHabit, day)}
+							/>
+						)}
 						<ChevronRightIcon className="size-5 shrink-0 transition-transform duration-300 group-data-panel-open:rotate-90 motion-reduce:transition-none" />
 					</Collapsible.Trigger>
 				</h2>
@@ -196,40 +217,39 @@ export function Tracker({
 
 	return (
 		<>
-			<div className="grid items-end gap-x-12 gap-y-6 pt-4 pb-7 md:grid-cols-[1fr_25rem] md:pt-8 md:pb-9">
+			<div className="pt-4 pb-7 md:pt-8">
+				{!isToday && (
+					<div className="mb-5">
+						<Back />
+					</div>
+				)}
 				<div aria-live="polite">
-					{!isToday && (
-						<div className="mb-5">
-							<Back />
-						</div>
-					)}
 					<h1>
 						{isNew ? "What are you working on?" : headline(steps, isToday)}
 					</h1>
-					<p className="mt-3 text-lg text-muted-foreground leading-snug">
-						{isNew ? (
-							"Name one part of your life. It gets its own colour and its own streak."
-						) : (
-							<>
-								{dates.longDay(day)}
-								{count > 0
-									? steps?.back
-										? `. ${steps.forward} forward, ${steps.back} back.`
-										: ""
-									: isToday
-										? ". One thing is enough."
-										: ". If you did something and forgot to log it, add it below."}
-							</>
-						)}
-					</p>
+					{hint && (
+						<p className="mt-3 text-lg text-muted-foreground leading-snug">
+							{hint}
+						</p>
+					)}
 				</div>
 				{!isNew && (
-					<Week
-						{...dayCalendar(data, joined, today)}
-						day={day}
-						dates={dates}
-						planned={(d) => plannedOn(data.plans, d, today).length}
-					/>
+					<div className="mt-4">
+						<DayAndWeek
+							{...dayCalendar(data, joined, today)}
+							day={day}
+							dates={dates}
+							planned={(d) => plannedOn(data.plans, d, today).length}
+						>
+							{isToday && (
+								<StreakButton
+									run={current}
+									longest={longest}
+									safe={count > 0}
+								/>
+							)}
+						</DayAndWeek>
+					</div>
 				)}
 			</div>
 
@@ -257,11 +277,6 @@ export function Tracker({
 					)}
 					{isToday && myChallenges}
 					<div className="mt-9 flex flex-wrap items-center gap-2.5">
-						{run > 1 && (
-							<b className="mr-1.5 text-lg max-sm:mb-1 max-sm:w-full">
-								{plural(run, "day")} without a zero
-							</b>
-						)}
 						<Link
 							href="/app/progress"
 							className={buttonVariants({ variant: "outline" })}

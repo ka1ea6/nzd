@@ -31,6 +31,10 @@
 	--soft: #565b73;
 	--line: #dfe2ec;
 	--field: #eceef5;
+	/* A streak that's safe for now. */
+	--flame: #ff9142;
+	/* The same on an area's colour, where orange would fade. */
+	--ember: #e2410b;
 	/* What you type in or choose from: a soft fill, no outline. */
 	--control: #eceef5;
 }
