@@ -41,6 +41,32 @@ async function ownShare(db: Db, userId: string, input: z.infer<typeof what>) {
 	return made;
 }
 
+/**
+ * The share by the secret in a public link or by its own id, if the person looking may see it. The
+ * id alone opens nothing: it needs them to be the owner or someone they added.
+ */
+export async function findShared(db: Db, id: string, me: string | undefined) {
+	const [share] = await db
+		.select()
+		.from(s.share)
+		.where(or(eq(s.share.id, id), eq(s.share.link, id)));
+	if (!share) throw notFound();
+	const isMine = me === share.userId;
+	const [person] = me
+		? await db
+				.select()
+				.from(s.sharePerson)
+				.where(
+					and(
+						eq(s.sharePerson.shareId, share.id),
+						eq(s.sharePerson.userId, me),
+					),
+				)
+		: [];
+	if (share.link !== id && !isMine && !person) throw notFound();
+	return { share, isMine, person };
+}
+
 export const sharesRouter = router({
 	get: protectedProcedure.input(what).query(async ({ ctx, input }) => {
 		const share = await findShare(ctx.db, ctx.session.user.id, input);
@@ -176,33 +202,15 @@ export const sharesRouter = router({
 		};
 	}),
 
-	/**
-	 * What the person looking may see, by the secret in a public link or by the share's own id. The
-	 * id alone opens nothing: it needs you to be the owner or someone they added.
-	 */
+	/** What the person looking may see. */
 	view: publicProcedure
 		.input(z.object({ id: z.uuid() }))
 		.query(async ({ ctx, input: { id } }) => {
-			const [share] = await ctx.db
-				.select()
-				.from(s.share)
-				.where(or(eq(s.share.id, id), eq(s.share.link, id)));
-			if (!share) throw notFound();
-			const me = ctx.session?.user.id;
-			const isMine = me === share.userId;
-			const [person] = me
-				? await ctx.db
-						.select()
-						.from(s.sharePerson)
-						.where(
-							and(
-								eq(s.sharePerson.shareId, share.id),
-								eq(s.sharePerson.userId, me),
-							),
-						)
-				: [];
-			if (share.link !== id && !isMine && !person) throw notFound();
-
+			const { share, isMine, person } = await findShared(
+				ctx.db,
+				id,
+				ctx.session?.user.id,
+			);
 			const [owner] = await ctx.db
 				.select({ name: s.user.name })
 				.from(s.user)

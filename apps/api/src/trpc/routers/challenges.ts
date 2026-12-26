@@ -65,7 +65,7 @@ const refuse = (message: string) =>
 	new TRPCError({ code: "BAD_REQUEST", message });
 
 /** The challenge, if this person (or a visitor without an account) may see it. */
-async function visible(db: Db, id: string, me: string | undefined) {
+export async function visible(db: Db, id: string, me: string | undefined) {
 	const [found] = await db
 		.select()
 		.from(s.challenge)

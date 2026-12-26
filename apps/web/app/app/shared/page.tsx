@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Live } from "@/components/live";
 import { ManageShare } from "@/components/share";
 import { areaHex } from "@/lib/colors";
 import { getMe } from "@/lib/me";
@@ -16,6 +17,7 @@ export default async function SharedPage() {
 	);
 	return (
 		<>
+			<Live />
 			<h1 className="pt-4 md:pt-8">Shared</h1>
 			<section className="mt-9">
 				<h2 className="mb-4">With you</h2>

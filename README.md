@@ -77,6 +77,15 @@ Something to do or avoid together for 1 to 366 days, either invite only or open 
 - It runs on honesty: past days can be filled in, as everywhere else in the app.
 - Leaving, or deleting the challenge, keeps everyone's habit and history.
 
+## Live updates
+
+Pages that show other people's things load again by themselves when one of those changes: a challenge, something shared, the lists of both, and Today. Each stays connected to `/trpc/live` with Socket.IO while it's in view (`apps/web/components/live.tsx`, `apps/api/src/live.ts`), and catches up when it comes back into view or the connection returns.
+
+- It starts over plain HTTP (long polling) and moves to a WebSocket if the network lets it, so it works where those are blocked.
+- A message only says that something changed, never what. The page then asks the API as usual, which is where what someone may see is checked.
+- Every change made through tRPC is announced from one place, `protectedProcedure`. `apps/api/src/trpc/announce.ts` works out who sees it, so a new kind of change that others can see belongs there.
+- Open pages are kept in memory, so this needs the API to stay a single process.
+
 ## Evening reminder
 
 Web push, sent by the API (`apps/api/src/push.ts`). Every minute, one query claims each person whose time has come and whose day, in their timezone, is still a zero. Each person hears at most once a day. If something was planned, it names it.

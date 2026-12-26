@@ -9,6 +9,7 @@ import {
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Year } from "@/components/calendar";
+import { Live } from "@/components/live";
 import { LocalDay } from "@/components/local-day";
 import { OneOffs } from "@/components/one-offs";
 import { LeaveShare } from "@/components/share";
@@ -70,6 +71,7 @@ export default async function SharedPage({
 	return (
 		<>
 			<LocalDay today={today} signedIn={!!me} />
+			<Live share={id} />
 			<section className="tile sm:p-8!" style={tint(hex)}>
 				<p className="text-lg">
 					{share.isMine ? "This is what others see" : `From ${share.owner}`}

@@ -5,6 +5,7 @@ import superjson from "superjson";
 import { auth } from "../auth.ts";
 import { db } from "../db.ts";
 import { env } from "../env.ts";
+import { announcer } from "./announce.ts";
 
 export async function createContext({ req }: { req: IncomingMessage }) {
 	const session = await auth.api.getSession({
@@ -29,7 +30,16 @@ export const router = t.router;
 export const createCallerFactory = t.createCallerFactory;
 export const publicProcedure = t.procedure;
 
-export const protectedProcedure = t.procedure.use(({ ctx, next }) => {
-	if (!ctx.session) throw new TRPCError({ code: "UNAUTHORIZED" });
-	return next({ ctx: { ...ctx, session: ctx.session } });
-});
+export const protectedProcedure = t.procedure
+	.use(({ ctx, next }) => {
+		if (!ctx.session) throw new TRPCError({ code: "UNAUTHORIZED" });
+		return next({ ctx: { ...ctx, session: ctx.session } });
+	})
+	// Every change goes through here, so pages that show it to others hear about it.
+	.use(async ({ ctx, type, path, getRawInput, next }) => {
+		if (type !== "mutation") return next();
+		const announce = await announcer(ctx.db, path, await getRawInput());
+		const result = await next();
+		if (result.ok) void announce();
+		return result;
+	});

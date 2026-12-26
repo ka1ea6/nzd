@@ -8,8 +8,10 @@ import helmet from "helmet";
 import { auth } from "./auth.ts";
 import { db } from "./db.ts";
 import { env } from "./env.ts";
+import { startLive } from "./live.ts";
 import { pictures, sweepPictures } from "./pictures.ts";
 import { watchZeroDays } from "./push.ts";
+import { io } from "./trpc/announce.ts";
 import { createContext } from "./trpc/init.ts";
 import { appRouter } from "./trpc/router.ts";
 
@@ -79,9 +81,11 @@ setInterval(
 const server = app.listen(env.PORT, () =>
 	console.log(`API listening on http://localhost:${env.PORT}`),
 );
+startLive(server, app);
 
 function shutdown() {
-	server.close(() => process.exit(0));
+	// Closes the server too. Pages connect again by themselves.
+	io.close(() => process.exit(0));
 	setTimeout(() => process.exit(1), 10_000).unref();
 }
 process.once("SIGTERM", shutdown);

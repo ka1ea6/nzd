@@ -10,6 +10,7 @@ import {
 	LogChallenge,
 	ManageChallenge,
 } from "@/components/challenges";
+import { Live } from "@/components/live";
 import { LocalDay } from "@/components/local-day";
 import { CopyLink } from "@/components/people";
 import { NewPost, Posts } from "@/components/posts";
@@ -115,6 +116,7 @@ export default async function ChallengePage({
 	return (
 		<>
 			<LocalDay today={today} signedIn={!!me} />
+			<Live challenge={id} />
 			{me && (
 				<div className="flex flex-wrap items-end justify-between gap-2">
 					<Back href="/app/challenges">All challenges</Back>

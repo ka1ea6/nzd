@@ -2,6 +2,7 @@ import type { Day } from "@nzd/db/rules";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { NewChallenge } from "@/components/challenges";
+import { Live } from "@/components/live";
 import { LocalDay } from "@/components/local-day";
 import { paint } from "@/lib/colors";
 import { describeChallenge, describeWhen, people } from "@/lib/describe";
@@ -31,6 +32,7 @@ export default async function ChallengesPage() {
 	return (
 		<>
 			<LocalDay today={today} signedIn />
+			<Live open />
 			<div className="flex flex-wrap items-end justify-between gap-x-12 gap-y-6 pt-4 md:pt-8">
 				<div>
 					<h1>Challenges</h1>

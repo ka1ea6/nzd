@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Live } from "@/components/live";
 import { Tracker } from "@/components/tracker";
 import { getDays } from "@/lib/me";
 import { getQueryClient, HydrateClient, trpc } from "@/lib/trpc/server";
@@ -14,6 +15,7 @@ export default async function TodayPage() {
 	]);
 	return (
 		<HydrateClient>
+			<Live />
 			<Tracker {...days} day={days.today} />
 		</HydrateClient>
 	);

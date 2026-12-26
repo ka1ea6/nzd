@@ -5,10 +5,14 @@ import { schema as s } from "@nzd/db";
 import { addDays, dayIn, MAX_PICTURE, planDay } from "@nzd/db/rules";
 import { eq, inArray, sql } from "drizzle-orm";
 import express from "express";
+import { io as connect, type ManagerOptions } from "socket.io-client";
 import { auth } from "./auth.ts";
 import { db } from "./db.ts";
+import { env } from "./env.ts";
+import { startLive } from "./live.ts";
 import { pictures, sweepPictures } from "./pictures.ts";
 import { isPushEndpoint, remindZeroDays } from "./push.ts";
+import { io } from "./trpc/announce.ts";
 import { createCallerFactory } from "./trpc/init.ts";
 import { appRouter } from "./trpc/router.ts";
 
@@ -825,6 +829,172 @@ test("the reminder goes out once, and only on a zero day", async () => {
 	await assert.rejects(eve.reminders.moveTo({ timeZone: "Mars/Base" }), bad);
 	const local = { ...device("x"), endpoint: "https://localhost:4200/" };
 	await assert.rejects(eve.reminders.turnOn({ ...at, device: local }), bad);
+});
+
+test("open pages hear about changes to what they show, and nothing else", async () => {
+	const app = express();
+	const server = app.listen(0);
+	startLive(server, app);
+	const { port } = server.address() as { port: number };
+	/** Why it's refused, or a way to count what it has heard since last asked. */
+	const open = (
+		auth: object,
+		cookie = "",
+		options: Partial<ManagerOptions> = {},
+		origin = env.WEB_ORIGINS[0] ?? "",
+	) =>
+		new Promise<string | (() => number)>((resolve) => {
+			const socket = connect(`http://localhost:${port}`, {
+				path: "/trpc/live",
+				auth,
+				extraHeaders: { cookie, origin },
+				forceNew: true,
+				reconnection: false,
+				...options,
+			});
+			let heard = 0;
+			socket.on("changed", () => heard++);
+			socket.on("connect_error", (error) => {
+				socket.disconnect();
+				resolve(error.message);
+			});
+			socket.on("connect", () =>
+				resolve(() => {
+					const count = heard;
+					heard = 0;
+					return count;
+				}),
+			);
+		});
+	const page = async (...args: Parameters<typeof open>) => {
+		const heard = await open(...args);
+		assert.ok(typeof heard === "function", String(heard));
+		return heard;
+	};
+	const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
+	const [kalCookie = "", eveCookie = ""] = cookies;
+
+	try {
+		const { id } = await kal.challenges.create({
+			name: `Live ${run}`,
+			about: "",
+			color: "green",
+			kind: "keep",
+			target: 1,
+			period: "day",
+			startsOn: today,
+			endsOn: addDays(today, 3),
+			open: false,
+			habitId: null,
+			today,
+		});
+		const no = "Not found";
+		assert.equal(await open({}), no);
+		assert.equal(await open({ challenge: id }), no);
+		assert.equal(await open({ challenge: id }, eveCookie), no);
+		assert.equal(await open({ challenge: "nope" }, kalCookie), no);
+		for (const transports of [["polling"], ["websocket"]])
+			assert.match(
+				String(
+					await open(
+						{ challenge: id },
+						kalCookie,
+						{ transports },
+						"https://evil.example",
+					),
+				),
+				/poll error|websocket error/,
+			);
+
+		// One over HTTP alone, for networks that block WebSockets.
+		const kalSees = await page({ challenge: id }, kalCookie, {
+			transports: ["polling"],
+		});
+		const eveList = await page({}, eveCookie, { transports: ["websocket"] });
+		await kal.challenges.invite({ id, username: names.eve });
+		await settle();
+		assert.deepEqual([kalSees(), eveList()], [1, 1]);
+
+		await eve.challenges.join({ id, today, habitId: null });
+		const eveSees = await page({ challenge: id }, eveCookie);
+		await settle();
+		kalSees();
+		eveList();
+		// A tick reaches everyone looking at the leaderboard, but no lists.
+		const walk = await habit(eve, `Live ${run}`);
+		await eve.habits.mark({ id: walk.id, day: today, count: 1 });
+		await settle();
+		assert.deepEqual([kalSees(), eveSees(), eveList()], [1, 1, 0]);
+		await eve.challenges.post({ id, today, note: "Done", pictures: [] });
+		await settle();
+		assert.deepEqual([kalSees(), eveSees()], [1, 1]);
+		const [post] = (await kal.challenges.get({ id, today })).posts;
+		await kal.challenges.removePost({ id: post?.id ?? "" });
+		await settle();
+		assert.equal(eveSees(), 1);
+		kalSees();
+
+		// Nothing else they do is given away, and neither is a change that failed.
+		await eve.habits.add({ ...reading, name: "Quiet" });
+		const quiet = await habit(eve, "Quiet");
+		await eve.habits.mark({ id: quiet.id, day: today, count: 1 });
+		await assert.rejects(
+			kal.habits.mark({ id: walk.id, day: today, count: 0 }),
+		);
+		await settle();
+		assert.equal(kalSees(), 0);
+
+		// Someone taken out hears of it, though they're no longer in it afterwards.
+		await kal.challenges.removePerson({ id, username: names.eve });
+		await settle();
+		assert.deepEqual([eveSees(), eveList()], [1, 1]);
+		await kal.challenges.remove({ id });
+		await settle();
+		kalSees();
+		eveSees();
+		eveList();
+
+		// A shared area: its own habits and one-offs, until it's gone.
+		await kal.areas.add({ name: "Live", color: "green" });
+		const areaId = (await kal.tracked()).areas.find(
+			(a) => a.name === "Live",
+		)?.id;
+		assert.ok(areaId);
+		const what = { areaId };
+		await kal.shares.setLink({ what, on: true });
+		const { link } = await kal.shares.get(what);
+		const visitor = await page({ share: link });
+		await kal.shares.addPerson({ what, username: names.eve });
+		await settle();
+		assert.deepEqual([visitor(), eveList()], [1, 1]);
+		await kal.wins.add({ areaId, day: today, text: "Ran" });
+		await settle();
+		assert.deepEqual([visitor(), eveList()], [1, 0]);
+		await kal.wins.add({ areaId: null, day: today, text: "Secret" });
+		await kal.plans.add({
+			areaId,
+			day: today,
+			text: "Later",
+			repeat: null,
+			doneUntil: null,
+		});
+		await settle();
+		assert.equal(visitor(), 0);
+		const { wins, plans } = await kal.tracked();
+		const ran = wins.find((w) => w.text === "Ran")?.id ?? "";
+		await kal.wins.remove({ id: ran });
+		await settle();
+		assert.equal(visitor(), 1);
+		const later = plans.find((p) => p.text === "Later")?.id ?? "";
+		await kal.plans.done({ id: later, day: today });
+		await settle();
+		assert.equal(visitor(), 1);
+		await kal.areas.remove({ id: areaId });
+		await settle();
+		assert.deepEqual([visitor(), eveList()], [1, 1]);
+	} finally {
+		await io.close();
+	}
 });
 
 test("an email is added once it's confirmed, and gets you back in", async () => {
