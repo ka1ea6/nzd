@@ -278,11 +278,21 @@ export function Plans({
 					}),
 			},
 		);
+	const moveToToday = (plan: Plan) =>
+		// A promise, since its line is gone or elsewhere by the time it's saved.
+		updatePlan.mutateAsync({ ...plan, day: today }).then(
+			() =>
+				toast(`Moved ${plan.text} to today`, {
+					action: { label: "Undo", onClick: () => updatePlan.mutate(plan) },
+				}),
+			() => {}, // already said
+		);
 	const list = (some: Plan[]) => (
 		<ul className="grid gap-2.5 md:grid-cols-2">
 			{some.map((plan) => {
 				const area = areas.find((a) => a.id === plan.areaId);
 				const when = describe(plan);
+				const isDue = planDay(plan, today) <= today;
 				const ticked =
 					finishPlan.isPending && finishPlan.variables.id === plan.id;
 				return (
@@ -302,7 +312,19 @@ export function Plans({
 							</span>
 							{when && <span className="mt-0.5 block text-sm">{when}</span>}
 						</button>
-						{isToday && (
+						{/* One that repeats keeps its days. */}
+						{isToday && !isDue && !plan.repeat && (
+							<Button
+								variant="outline"
+								size="sm"
+								aria-label={`Move to today: ${plan.text}`}
+								disabled={updatePlan.isPending}
+								onClick={() => moveToToday(plan)}
+							>
+								Move to today
+							</Button>
+						)}
+						{isToday && isDue && (
 							<button
 								type="button"
 								aria-label={`Done: ${plan.text}`}
