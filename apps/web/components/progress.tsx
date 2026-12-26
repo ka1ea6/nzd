@@ -19,6 +19,7 @@ import { Back } from "@/components/back";
 import { Year } from "@/components/calendar";
 import { Pills } from "@/components/fields";
 import { AllGraph, AreaGraph, minus, net, slotsOf } from "@/components/graphs";
+import { HabitRecord } from "@/components/habit-record";
 import { OneOffs } from "@/components/one-offs";
 import { buttonVariants } from "@/components/ui/button";
 import { areaHex } from "@/lib/colors";
@@ -29,14 +30,7 @@ import {
 	describeWhy,
 	habitStart,
 } from "@/lib/describe";
-import {
-	dayHref,
-	GRAPHS,
-	type Graph,
-	plural,
-	RANGES,
-	type Range,
-} from "@/lib/format";
+import { dayHref, GRAPHS, type Graph, RANGES, type Range } from "@/lib/format";
 import { useTRPC } from "@/lib/trpc/client";
 import type { Area } from "@/lib/types";
 import { useLocalDay } from "@/lib/use-local-day";
@@ -263,40 +257,14 @@ export function Progress({
 								describePause(habit, today, dates) ??
 								describeWhy(habit, { hits, total }, looked, today, dates);
 							return (
-								<li key={habit.id} className="border-b">
-									<Link
-										href={`/app/habit/${habit.id}`}
-										className="block py-3.5 no-underline"
-									>
-										<span className="flex items-baseline justify-between gap-4">
-											<span className="wrap-anywhere font-semibold">
-												{habit.name}
-											</span>
-											<span className="shrink-0">
-												{total
-													? `${hits} of ${plural(total, habit.period)}`
-													: "Too early to say"}
-											</span>
-										</span>
-										<span
-											aria-hidden="true"
-											className="mt-2 block h-2.5 overflow-hidden rounded-full bg-muted"
-										>
-											<span
-												className="block h-full rounded-full"
-												style={{
-													width: `${total ? (hits / total) * 100 : 0}%`,
-													background: areaHex(area),
-												}}
-											/>
-										</span>
-										{why && (
-											<span className="mt-2 block text-muted-foreground text-sm">
-												{why}
-											</span>
-										)}
-									</Link>
-								</li>
+								<HabitRecord
+									key={habit.id}
+									habit={habit}
+									hits={hits}
+									total={total}
+									hex={areaHex(area)}
+									note={why}
+								/>
 							);
 						})}
 					</ul>

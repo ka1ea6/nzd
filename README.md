@@ -45,6 +45,8 @@ All of them live in `packages/db/src/rules.ts`, which the web app and the API sh
 - **At risk:** a weekly, monthly or yearly habit that can afford to miss at most one more day. It moves to the top of its area.
 - **Areas:** you add your own, each with a colour. The streak is weeks in a row with something done, whether a habit or a one-off. Weeks start on Monday.
 - **Plans:** a one-off that isn't done yet, for today or later. It counts for nothing until it's ticked, when it becomes a one-off on that day. One that isn't done stays on today's list until it's done or removed. One that repeats (every day, week or month) moves to its next time when it's ticked or skipped, and missed ones don't pile up. Unlike a habit it has no target or streak. One can only be ticked once its day comes; before that, one that's just once can be moved to today. Days to come open from the week strip, to plan on them.
+- **Goals:** where you are now, a finish line, and the milestones between them, in an area. One that never ends has a name instead of a finish line, and gets new milestones as it goes. The app offers one milestone at a time, on Today and on the area's page. Reaching one makes a one-off on that day, and unchecking it, or removing that one-off, opens it again. Until then it counts for nothing, and nothing happens if the date you're aiming for passes. The finish line is the last milestone, so a goal is done when that's reached.
+- **An area's page** (`/app/area/<id>`, or `none` for Everything else): its streak and last 12 weeks, goals, plans, habits, and everything done in it, week by week. A one-off shows the time it was logged, unless it was filled in on a later day.
 - **Changing a schedule** sets `habit.since`, and streaks ignore everything before it.
 - **Habits are archived, never deleted,** because deleting one would turn past days back into zeros.
 
@@ -55,7 +57,7 @@ Days are plain dates in the person's own timezone, which the browser keeps in a 
 An area or a habit can be shared with people by username, and with anyone who has its link (`apps/api/src/trpc/routers/shares.ts`). Both open the same read-only page, `/s/<id>`.
 
 - An area brings its habits, streaks and one-offs. A habit brings only itself.
-- Plans and notes on what set off a slip are never sent to anyone else.
+- Plans, goals and notes on what set off a slip are never sent to anyone else. A milestone that was reached is a one-off, so it comes with its area. What time a one-off was logged stays private too.
 - Turning a link off kills it for good; turning it on again makes a new one.
 - What someone isn't allowed to see answers "not found", the same as if it didn't exist.
 

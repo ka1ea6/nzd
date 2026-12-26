@@ -7,44 +7,33 @@ import {
 	doneByDay,
 	due,
 	type Kind,
+	nextMilestone,
 	stepsByDay,
 } from "@nzd/db/rules";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { ChevronRightIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { AreaDetails } from "@/components/area-details";
 import { AreaForm } from "@/components/area-form";
 import { Back } from "@/components/back";
 import { Week } from "@/components/calendar";
 import { MyChallenges } from "@/components/challenges";
+import { NextMilestoneRow } from "@/components/goals";
 import { HabitForm } from "@/components/habit-form";
 import { HabitRow } from "@/components/habit-row";
 import { Plans, plannedOn } from "@/components/plans";
 import { Sheet } from "@/components/reveal";
-import { ShareForm } from "@/components/share";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { WinForm, WinLine, WinRow } from "@/components/wins";
 import { areaHex, tint } from "@/lib/colors";
 import { useDates } from "@/lib/dates";
 import { dayCalendar } from "@/lib/describe";
-import { plural } from "@/lib/format";
+import { areaHref, plural } from "@/lib/format";
 import { useTRPC } from "@/lib/trpc/client";
 import type { Area, Habit } from "@/lib/types";
 import { useLocalDay } from "@/lib/use-local-day";
 
-type Panel =
-	| { form: "habit"; areaId: string | null }
-	| { form: "details"; area?: Area }
-	| { form: "area"; area?: Area }
-	| { form: "share"; area: Area };
-
-function panelTitle(panel: Panel) {
-	if (panel.form === "details") return panel.area?.name ?? "Everything else";
-	if (panel.form === "habit") return "Add a habit";
-	if (panel.form === "share") return `Share ${panel.area.name}`;
-	return panel.area ? "Edit area" : "Add an area";
-}
+type Panel = { form: "habit"; areaId: string | null } | { form: "area" };
 
 /** The day's counter in words. */
 function headline(
@@ -106,7 +95,8 @@ export function Tracker({
 		!data.areas.length &&
 		!data.habits.length &&
 		!data.wins.length &&
-		!data.plans.length;
+		!data.plans.length &&
+		!data.goals.length;
 
 	// Archived habits still show on the days they were done.
 	const habits = data.habits.filter(
@@ -127,8 +117,17 @@ export function Tracker({
 					!challenges.some((c) => c.habitId === h.id && c.startsOn <= today)),
 		);
 		const wins = data.wins.filter((w) => w.day === day && w.areaId === areaId);
+		const goals = data.goals.filter(
+			(g) => isToday && g.areaId === areaId && nextMilestone(g),
+		);
 		// Things outside any area only take up room when there are some.
-		if (!area && data.areas.length && !inside.length && !wins.length)
+		if (
+			!area &&
+			data.areas.length &&
+			!inside.length &&
+			!wins.length &&
+			!goals.length
+		)
 			return null;
 		const rows = (kind: Kind) =>
 			inside
@@ -150,7 +149,18 @@ export function Tracker({
 					<ul className="divide-y divide-foreground/20 border-foreground/20 border-y">
 						{rows("keep")}
 						{wins.map((win) => (
-							<WinRow key={win.id} win={win} />
+							<WinRow
+								key={win.id}
+								win={win}
+								milestoneId={
+									data.goals
+										.flatMap((g) => g.milestones)
+										.find((m) => m.winId === win.id)?.id
+								}
+							/>
+						))}
+						{goals.map((goal) => (
+							<NextMilestoneRow key={goal.id} goal={goal} today={today} />
 						))}
 						{rows("stop")}
 						<WinLine key={day} areaId={areaId} day={day} name={name} />
@@ -164,16 +174,16 @@ export function Tracker({
 						>
 							Add a habit
 						</Button>
-						{(area || inside.length > 0) && (
-							<Button
-								variant="outline"
-								size="sm"
-								aria-label={`Details for ${name}`}
-								onClick={() => show({ form: "details", area })}
-							>
-								Details
-							</Button>
-						)}
+						<Link
+							href={areaHref(areaId)}
+							className={buttonVariants({
+								variant: "outline",
+								size: "sm",
+								className: "min-w-0 shrink",
+							})}
+						>
+							<span className="truncate">Open {name}</span>
+						</Link>
 					</div>
 				</Collapsible.Panel>
 			</Collapsible.Root>
@@ -273,31 +283,8 @@ export function Tracker({
 			<Sheet
 				open={open}
 				onOpenChange={setOpen}
-				title={panel ? panelTitle(panel) : ""}
+				title={panel?.form === "habit" ? "Add a habit" : "Add an area"}
 			>
-				{panel?.form === "details" && (
-					<>
-						<AreaDetails area={panel.area} data={data} today={today} />
-						{panel.area && (
-							<div className="mt-4 flex gap-2.5">
-								<Button
-									variant="outline"
-									onClick={() => show({ ...panel, form: "area" })}
-								>
-									Edit
-								</Button>
-								<Button
-									variant="outline"
-									onClick={() =>
-										panel.area && show({ form: "share", area: panel.area })
-									}
-								>
-									Share
-								</Button>
-							</div>
-						)}
-					</>
-				)}
 				{panel?.form === "habit" && (
 					<HabitForm
 						areaId={panel.areaId}
@@ -306,11 +293,8 @@ export function Tracker({
 						onDone={close}
 					/>
 				)}
-				{panel?.form === "share" && (
-					<ShareForm what={{ areaId: panel.area.id }} />
-				)}
 				{panel?.form === "area" && (
-					<AreaForm area={panel.area} areas={data.areas} onDone={close} />
+					<AreaForm areas={data.areas} onDone={close} />
 				)}
 			</Sheet>
 		</>

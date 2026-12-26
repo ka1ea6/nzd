@@ -10,8 +10,15 @@ import type { Area, Tracked } from "@/lib/types";
 import { useTrack } from "@/lib/use-track";
 
 /** A one-off that was logged. Unticking it takes it away, with a way back. */
-export function WinRow({ win }: { win: Tracked["wins"][number] }) {
-	const { addWin, removeWin } = useTrack();
+export function WinRow({
+	win,
+	milestoneId,
+}: {
+	win: Tracked["wins"][number];
+	/** If it's from reaching one, unticking it opens that again. */
+	milestoneId?: string;
+}) {
+	const { addWin, removeWin, reachMilestone } = useTrack();
 	const { id, areaId, day, text } = win;
 	return (
 		<li>
@@ -27,7 +34,10 @@ export function WinRow({ win }: { win: Tracked["wins"][number] }) {
 								toast(`Removed ${text}`, {
 									action: {
 										label: "Undo",
-										onClick: () => addWin.mutate({ areaId, day, text }),
+										onClick: () =>
+											milestoneId
+												? reachMilestone.mutate({ id: milestoneId, day })
+												: addWin.mutate({ areaId, day, text }),
 									},
 								}),
 						},

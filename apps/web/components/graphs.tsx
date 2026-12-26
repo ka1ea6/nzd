@@ -409,15 +409,7 @@ export function AllGraph({
 	);
 }
 
-/** One area's steps, on a scale of its own. */
-export function AreaGraph({
-	area,
-	data,
-	slots,
-	before,
-	today,
-	graph,
-}: {
+type AreaProps = {
 	area?: Area;
 	data: Tracked;
 	slots: Slot[];
@@ -425,6 +417,28 @@ export function AreaGraph({
 	before: Day;
 	today: Day;
 	graph: Graph;
+};
+
+/** What the plot in an area's block needs to know about its colour. */
+export const plotTint = (area?: Area) =>
+	({
+		...tint(areaHex(area)),
+		"--gap": areaHex(area),
+		"--back": "#a80f28",
+	}) as React.CSSProperties;
+
+/** One area's steps, on a scale of its own, for a block in its colour. */
+export function AreaPlot({
+	area,
+	data,
+	slots,
+	before,
+	today,
+	graph,
+	when = "",
+}: AreaProps & {
+	/** After the number of steps: " in the last 12 weeks" */
+	when?: string;
 }) {
 	const [picked, setPicked] = useState(slots.length - 1);
 	const name = area?.name ?? "Everything else";
@@ -440,18 +454,7 @@ export function AreaGraph({
 	const Trend = lately > earlier ? TrendingUpIcon : TrendingDownIcon;
 
 	return (
-		<fieldset
-			className="tile"
-			style={
-				{
-					...tint(areaHex(area)),
-					"--gap": areaHex(area),
-					"--back": "#a80f28",
-				} as React.CSSProperties
-			}
-		>
-			<legend className="sr-only">{name} over time</legend>
-			<h3 className="wrap-anywhere text-xl">{name}</h3>
+		<>
 			<p className="mt-1.5 flex items-center gap-1.5">
 				{isOld && lately !== earlier && (
 					<Trend className="size-5 shrink-0 stroke-[2.5]" />
@@ -460,6 +463,7 @@ export function AreaGraph({
 					<b>
 						{minus(lately)} {lately === 1 ? "step" : "steps"}
 					</b>
+					{when}
 					{isOld &&
 						(lately === earlier
 							? ", same as before that"
@@ -482,6 +486,18 @@ export function AreaGraph({
 			) : (
 				<p className="mt-4">Nothing logged in this time.</p>
 			)}
+		</>
+	);
+}
+
+/** An area's block on the progress page. */
+export function AreaGraph(props: AreaProps) {
+	const name = props.area?.name ?? "Everything else";
+	return (
+		<fieldset className="tile" style={plotTint(props.area)}>
+			<legend className="sr-only">{name} over time</legend>
+			<h3 className="wrap-anywhere text-xl">{name}</h3>
+			<AreaPlot {...props} />
 		</fieldset>
 	);
 }

@@ -108,6 +108,20 @@ export type Range = (typeof RANGES)[number];
 export const GRAPHS = ["bars", "line"] as const;
 export type Graph = (typeof GRAPHS)[number];
 
+/** "24 December", with the year if it isn't this one. */
+export const dayAndYear = (day: Day, today: Day, dates: Dates) =>
+	dates.year(day) === dates.year(today)
+		? dates.shortDay(day)
+		: `${dates.shortDay(day)} ${dates.year(day)}`;
+
+/** "14:05". Takes the timezone, so the server and the browser write the same. */
+export const timeIn = (timeZone: string, at: Date) =>
+	new Intl.DateTimeFormat("en-GB", { timeZone, timeStyle: "short" }).format(at);
+
+/** An area's own page. Null is what's outside any area. */
+export const areaHref = (areaId: string | null) =>
+	`/app/area/${areaId ?? "none"}`;
+
 export const dayHref = (day: Day, today: Day) =>
 	day === today ? "/app" : `/app/day/${day}`;
 
@@ -115,5 +129,7 @@ export const dayHref = (day: Day, today: Day) =>
 export const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : "0");
 
 /** "1 day", "3 weeks" */
-export const plural = (n: number, unit: Period | "step" | "slip") =>
-	`${n} ${unit}${n === 1 ? "" : "s"}`;
+export const plural = (
+	n: number,
+	unit: Period | "step" | "slip" | "milestone",
+) => `${n} ${unit}${n === 1 ? "" : "s"}`;

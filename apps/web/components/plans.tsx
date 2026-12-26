@@ -30,6 +30,7 @@ import { useTRPC } from "@/lib/trpc/client";
 import type { Area, Plan } from "@/lib/types";
 import { useLocalDay } from "@/lib/use-local-day";
 import { useTrack } from "@/lib/use-track";
+import { cn } from "@/lib/utils";
 
 const WHEN = ["today", "tomorrow", "another day"] as const;
 
@@ -43,6 +44,7 @@ export const plannedOn = (plans: Plan[], day: Day, today: Day) =>
 function PlanForm({
 	plan,
 	startOn,
+	startIn,
 	areas,
 	today,
 	onDone,
@@ -50,6 +52,8 @@ function PlanForm({
 	plan?: Plan;
 	/** The day a new one starts out on. */
 	startOn: Day;
+	/** The area a new one starts out in. */
+	startIn?: string | null;
 	areas: Area[];
 	today: Day;
 	onDone: () => void;
@@ -59,7 +63,7 @@ function PlanForm({
 	const tomorrow = addDays(today, 1);
 	const due = plan ? planDay(plan, today) : startOn;
 	const [text, setText] = useState(plan?.text ?? "");
-	const [areaId, setAreaId] = useState(plan?.areaId ?? "");
+	const [areaId, setAreaId] = useState((plan ? plan.areaId : startIn) ?? "");
 	// One left from an earlier day keeps that day unless it's moved.
 	const [day, setDay] = useState(due);
 	const [other, setOther] = useState(day > tomorrow);
@@ -219,19 +223,24 @@ function PlanForm({
 
 /**
  * One-offs that aren't done yet. For today: those to tick, then the ones coming up. For a day to
- * come: just that day's.
+ * come: just that day's. For one area: all of its own, as plain lines on the area's page.
  */
 export function Plans({
-	plans,
+	plans: all,
 	areas,
 	today,
 	day = today,
+	areaId,
 }: {
 	plans: Plan[];
 	areas: Area[];
 	today: Day;
 	day?: Day;
+	/** Null is outside any area. */
+	areaId?: string | null;
 }) {
+	const isArea = areaId !== undefined;
+	const plans = isArea ? all.filter((p) => p.areaId === areaId) : all;
 	const dates = useDates();
 	const { finishPlan, addPlan, updatePlan, removeWin } = useTrack();
 	const isToday = day === today;
@@ -252,7 +261,7 @@ export function Plans({
 		const due = planDay(plan, today);
 		return capital(
 			[
-				isToday && describeDay(due),
+				isToday && (describeDay(due) ?? (isArea && "today")),
 				plan.repeat && describeRepeat(plan.repeat, due, dates),
 			]
 				.filter(Boolean)
@@ -288,7 +297,7 @@ export function Plans({
 			() => {}, // already said
 		);
 	const list = (some: Plan[]) => (
-		<ul className="grid gap-2.5 md:grid-cols-2">
+		<ul className={isArea ? "border-t" : "grid gap-2.5 md:grid-cols-2"}>
 			{some.map((plan) => {
 				const area = areas.find((a) => a.id === plan.areaId);
 				const when = describe(plan);
@@ -298,7 +307,10 @@ export function Plans({
 				return (
 					<li
 						key={plan.id}
-						className="tile flex items-center justify-between gap-4 py-2!"
+						className={cn(
+							"flex items-center justify-between gap-4",
+							isArea ? "border-b py-2" : "tile py-2!",
+						)}
 						style={tint(areaHex(area))}
 					>
 						<button
@@ -344,16 +356,19 @@ export function Plans({
 	const byDay = plans
 		.map((plan) => ({ plan, due: planDay(plan, today) }))
 		.sort((a, b) => a.due.localeCompare(b.due));
-	const now = isToday
-		? byDay.filter((p) => p.due <= today).map((p) => p.plan)
-		: plannedOn(plans, day, today);
-	const later = isToday
-		? byDay.filter((p) => p.due > today).map((p) => p.plan)
-		: [];
+	const now = isArea
+		? byDay.map((p) => p.plan)
+		: isToday
+			? byDay.filter((p) => p.due <= today).map((p) => p.plan)
+			: plannedOn(plans, day, today);
+	const later =
+		isToday && !isArea
+			? byDay.filter((p) => p.due > today).map((p) => p.plan)
+			: [];
 	return (
-		<section className="mt-10">
+		<section className={cn(!isArea && "mt-10")}>
 			<div className="mb-4 flex items-center justify-between gap-4">
-				<h2>Plans</h2>
+				<h2>{isArea ? "Coming up" : "Plans"}</h2>
 				<Button variant="outline" size="sm" onClick={() => show()}>
 					Plan something
 				</Button>
@@ -362,7 +377,9 @@ export function Plans({
 				list(now)
 			) : (
 				<p className="text-muted-foreground">
-					{isToday ? "Nothing planned for today." : "Nothing planned yet."}
+					{isToday && !isArea
+						? "Nothing planned for today."
+						: "Nothing planned yet."}
 				</p>
 			)}
 			{later.length > 0 && (
@@ -385,6 +402,7 @@ export function Plans({
 					key={editing?.id}
 					plan={editing}
 					startOn={day}
+					startIn={areaId}
 					areas={areas}
 					today={today}
 					onDone={() => setOpen(false)}

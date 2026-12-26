@@ -266,10 +266,14 @@ test("a plan counts for nothing until it's done, then it's a one-off", async () 
 	const winId = await kal.plans.done({ id, day: today });
 	await assert.rejects(kal.plans.done({ id, day: today }), no); // only once
 	const after = await kal.tracked();
-	assert.deepEqual(
-		after.wins.find((w) => w.id === winId),
-		{ id: winId, areaId, day: today, text: "Join the gym" },
-	);
+	const { loggedAt, ...win } = after.wins.find((w) => w.id === winId) ?? {};
+	assert.deepEqual(win, {
+		id: winId,
+		areaId,
+		day: today,
+		text: "Join the gym",
+	});
+	assert.ok(loggedAt && Math.abs(Date.now() - loggedAt.getTime()) < 60_000);
 	await kal.plans.remove({ id: after.plans[0]?.id ?? "" });
 	await kal.wins.remove({ id: winId });
 	assert.deepEqual((await kal.tracked()).plans, []);
@@ -322,10 +326,14 @@ test("a goal is reached a milestone at a time, and each one is a one-off", async
 	const yesterday = addDays(today, -1);
 	const winId = await kal.goals.reach({ id: first, day: yesterday });
 	await assert.rejects(kal.goals.reach({ id: first, day: today }), no); // only once
-	assert.deepEqual(
-		(await kal.tracked()).wins.find((w) => w.id === winId),
-		{ id: winId, areaId, day: yesterday, text: "Run 1 km" },
-	);
+	const { loggedAt: _, ...win } =
+		(await kal.tracked()).wins.find((w) => w.id === winId) ?? {};
+	assert.deepEqual(win, {
+		id: winId,
+		areaId,
+		day: yesterday,
+		text: "Run 1 km",
+	});
 	assert.equal((await get()).milestones[0]?.reachedOn, yesterday);
 	await kal.wins.remove({ id: winId });
 	assert.equal((await get()).milestones[0]?.winId, null); // open again
@@ -500,6 +508,7 @@ test("sharing shows one thing, to the right people, without slip notes", async (
 		data.wins.map((w) => w.text),
 		["In the area"],
 	);
+	assert.ok(!JSON.stringify(data.wins).includes("loggedAt"));
 	await eve.shares.leave({ id: area });
 	await assert.rejects(eve.shares.view({ id: area }), no);
 });

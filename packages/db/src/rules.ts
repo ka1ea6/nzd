@@ -392,6 +392,35 @@ export function doneByDay({ habits, wins }: History, areaId?: string | null) {
 	return done;
 }
 
+/**
+ * What was done in an area (null for outside any), week by week and day by day, newest first. Slips
+ * aren't something done.
+ */
+export function doneByWeek<
+	H extends History["habits"][number],
+	W extends History["wins"][number],
+>(
+	{ habits, wins }: { habits: readonly H[]; wins: readonly W[] },
+	areaId: string | null,
+) {
+	const weeks: { week: Day; days: { day: Day; habits: H[]; wins: W[] }[] }[] =
+		[];
+	for (const day of Object.keys(doneByDay({ habits, wins }, areaId))
+		.sort()
+		.reverse()) {
+		const week = periodStart(day, "week");
+		if (weeks.at(-1)?.week !== week) weeks.push({ week, days: [] });
+		weeks.at(-1)?.days.push({
+			day,
+			habits: habits.filter(
+				(h) => h.kind === "keep" && h.areaId === areaId && h.entries[day],
+			),
+			wins: wins.filter((w) => w.areaId === areaId && w.day === day),
+		});
+	}
+	return weeks;
+}
+
 type Goal<M> = { name: string | null; milestones: readonly M[] };
 
 /** A goal's last milestone, unless it's open-ended: those have a name of their own. */

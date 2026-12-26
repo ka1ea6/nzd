@@ -25,7 +25,7 @@ import {
 	isCounted,
 	times,
 } from "@/lib/describe";
-import { type Dates, plural, signed } from "@/lib/format";
+import { areaHref, type Dates, plural, signed } from "@/lib/format";
 import { useTRPC } from "@/lib/trpc/client";
 import { useLocalDay } from "@/lib/use-local-day";
 import { useTrack } from "@/lib/use-track";
@@ -80,7 +80,9 @@ export function HabitDetails({
 
 	return (
 		<>
-			<Back />
+			<Back href={areaHref(habit.areaId)}>
+				{area?.name ?? "Everything else"}
+			</Back>
 			<section
 				aria-label="Streak"
 				className="tile mt-5 sm:p-8!"

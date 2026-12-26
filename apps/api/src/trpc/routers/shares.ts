@@ -229,7 +229,10 @@ export const sharesRouter = router({
 					areas: area && share.areaId ? [area] : [],
 					habits,
 					wins: share.areaId
-						? all.wins.filter((w) => w.areaId === share.areaId)
+						? all.wins
+								.filter((w) => w.areaId === share.areaId)
+								// What time someone does things is their own business.
+								.map(({ loggedAt: _, ...w }) => w)
 						: [],
 				},
 			};

@@ -9,6 +9,7 @@ import {
 	dayIn,
 	dayStreaks,
 	doneByDay,
+	doneByWeek,
 	due,
 	type Entries,
 	ethiopianMonth,
@@ -419,6 +420,41 @@ test("a plan that repeats comes round again once it's done, and never piles up",
 	assert.deepEqual(days(plan("2026-12-30", null)), ["2026-12-30"]);
 	assert.deepEqual(days(plan("2026-12-31", "month")), ["2026-12-31"]);
 	assert.equal(days(plan("2027-01-05", "day")).length, 9);
+});
+
+test("what was done comes week by week, newest first, without slips", () => {
+	const habits = [
+		{ name: "Walk", areaId: "a", kind: "keep" as const, entries: ago(0, 2, 7) },
+		{ name: "Smoke", areaId: "a", kind: "stop" as const, entries: ago(1) },
+		{ name: "Read", areaId: null, kind: "keep" as const, entries: ago(0) },
+	];
+	const wins = [
+		{ text: "Ran", areaId: "a", day: T },
+		{ text: "Call", areaId: null, day: addDays(T, -21) },
+	];
+	const said = (areaId: string | null) =>
+		doneByWeek({ habits, wins }, areaId).map(({ week, days }) => [
+			week,
+			days.map((d) => [
+				d.day,
+				...d.wins.map((w) => w.text),
+				...d.habits.map((h) => h.name),
+			]),
+		]);
+	assert.deepEqual(said("a"), [
+		[
+			"2026-12-21",
+			[
+				[T, "Ran", "Walk"],
+				["2026-12-22", "Walk"],
+			],
+		],
+		["2026-12-14", [["2026-12-17", "Walk"]]],
+	]);
+	assert.deepEqual(said(null), [
+		["2026-12-21", [[T, "Read"]]],
+		["2026-11-30", [["2026-12-03", "Call"]]],
+	]);
 });
 
 test("a goal is on its first open milestone, and done at the finish line", () => {
