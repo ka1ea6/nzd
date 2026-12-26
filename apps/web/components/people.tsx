@@ -74,6 +74,18 @@ export function People({
 	);
 }
 
+/** Copies the address of a page on this site. */
+export function copyLink(path: string) {
+	const url = window.location.origin + path;
+	// The clipboard is only there on localhost and over HTTPS.
+	const copied =
+		navigator.clipboard?.writeText(url) ?? Promise.reject(new Error());
+	copied.then(
+		() => toast("Link copied"),
+		() => window.prompt("Copy this link", url),
+	);
+}
+
 /** A page on this site, ready to send to someone. */
 export function CopyLink({ path, icon }: { path: string; icon?: boolean }) {
 	return (
@@ -82,16 +94,7 @@ export function CopyLink({ path, icon }: { path: string; icon?: boolean }) {
 			className={icon ? "size-11 rounded-full px-0" : ""}
 			aria-label={icon ? "Copy link" : undefined}
 			title={icon ? "Copy link" : undefined}
-			onClick={() => {
-				const url = window.location.origin + path;
-				// The clipboard is only there on localhost and over HTTPS.
-				const copied =
-					navigator.clipboard?.writeText(url) ?? Promise.reject(new Error());
-				copied.then(
-					() => toast("Link copied"),
-					() => window.prompt("Copy this link", url),
-				);
-			}}
+			onClick={() => copyLink(path)}
 		>
 			{icon ? <LinkIcon className="size-5" /> : "Copy link"}
 		</Button>

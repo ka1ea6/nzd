@@ -115,6 +115,16 @@ export default async function Home() {
 								Take the first step
 							</Link>
 							<Install variant="outline" />
+							<Link
+								href="/how-to"
+								className={buttonVariants({
+									variant: "link",
+									size: null,
+									className: "min-h-11 border-x-0",
+								})}
+							>
+								See how it works
+							</Link>
 						</div>
 					</div>
 					<Example />

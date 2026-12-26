@@ -96,6 +96,12 @@ It needs a VAPID key pair in `apps/api/.env`: run `bun run --cwd apps/api push:k
 
 "Install the app" on the landing page and at the foot of every signed-in page opens the browser's own install prompt, or says how to do it where there isn't one (`apps/web/components/install.tsx`). Like notifications, installing needs `localhost` or HTTPS. Nothing is cached, so the installed app still needs a connection.
 
+## The how-to page
+
+`/how-to` has two videos that anyone can open: a short one, and one that goes tap by tap. `/how-to?part=goal` opens the long one at a part, and Share sends whichever is open. A chat shows `app/(open)/how-to/opengraph-image.jpg` with the link.
+
+The videos are made outside this repo. `apps/web/public/videos` has 720p copies, small enough to come with the site. When the long one is made again, copy its chapters' times to `apps/web/lib/how-to.ts`, plus half a second so each part has slid in.
+
 ## Accounts
 
 A username and a password. Better Auth needs an email, so `apps/api/src/auth.ts` gives each account a placeholder nobody reads.
