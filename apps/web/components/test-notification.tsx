@@ -25,7 +25,7 @@ export function TestNotification() {
 			onError: showError,
 		}),
 	);
-	if (!data.endpoints.length) return null;
+	if (!data.devices.some((d) => d.reminder)) return null;
 
 	return (
 		<form

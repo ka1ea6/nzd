@@ -96,11 +96,15 @@ Pages that show other people's things load again by themselves when one of those
 - Every change made through tRPC is announced from one place, `protectedProcedure`. `apps/api/src/trpc/announce.ts` works out who sees it, so a new kind of change that others can see belongs there.
 - Open pages are kept in memory, so this needs the API to stay a single process.
 
-## Evening reminder
+## Notifications
 
-Web push, sent by the API (`apps/api/src/push.ts`). Every minute, one query claims each person whose time has come and whose day, in their timezone, is still a zero. Each person hears at most once a day. If something was planned, it names it.
+Web push, sent by the API (`apps/api/src/push.ts`) to each device someone turned them on for.
 
-It needs a VAPID key pair in `apps/api/.env`: run `bun run --cwd apps/api push:keys` once and keep it, because new keys end everyone's reminders. Without keys the app says reminders aren't set up. Browsers only allow notifications on `localhost` or over HTTPS, and iPhones only after the app is added to the home screen.
+**Evening reminder:** every minute, one query claims each person whose time has come and whose day, in their timezone, is still a zero. Each person hears at most once a day. If something was planned, it names it.
+
+**Challenges:** everyone in one hears when someone joins, leaves, adds a note or pictures, or deletes it, except whoever did it. Whoever is invited or taken out hears of that. Ticks are never sent, and neither is anything about a challenge that's over. The bell on a challenge's page mutes it for that person on all their devices, and Settings turns all of them on or off for one device. Turning on the reminder brings these along. Joining, leaving or inviting over and over is only sent 3 times an hour. That's counted in memory, so it needs the API to stay a single process.
+
+It needs a VAPID key pair in `apps/api/.env`: run `bun run --cwd apps/api push:keys` once and keep it, because new keys end everyone's notifications. Without keys the app says they aren't set up. Browsers only allow notifications on `localhost` or over HTTPS, and iPhones only after the app is added to the home screen.
 
 ## Installing it
 
@@ -142,7 +146,7 @@ Once, before the first push:
    - Optional, for emails: a domain verified at Resend and an API key with sending access only. Variable `MAIL_FROM`, such as `No Zero Days <hello@nzd.ka1ea6.space>`, and secret `RESEND_API_KEY`.
    - Optional, for analytics: variables `POSTHOG_PROJECT_TOKEN` (it starts with `phc_` and is public) and, outside the US, `POSTHOG_HOST` (`https://eu.i.posthog.com`).
 
-Keep the first four app secrets. Postgres only reads its password the first time it starts, a new auth secret logs everyone out, and new push keys end everyone's reminders.
+Keep the first four app secrets. Postgres only reads its password the first time it starts, a new auth secret logs everyone out, and new push keys end everyone's notifications.
 
 **Rolling back:** on the VPS, `docker tag nzd-api:<old-sha> nzd-api:latest`, the same for `nzd-web`, then `docker compose --env-file .env.production -f compose.production.yml up -d --no-deps api web`. That doesn't undo a migration.
 

@@ -345,6 +345,8 @@ export const challengeMember = pgTable(
 			.notNull()
 			.references(() => habit.id, { onDelete: "cascade" }),
 		joinedAt: createdAt(),
+		/** They don't want notifications about this one. */
+		muted: boolean().notNull().default(false),
 	},
 	(t) => [
 		primaryKey({ columns: [t.challengeId, t.userId] }),
@@ -418,7 +420,7 @@ export const reminder = pgTable("reminder", {
 	lastSent: date(),
 });
 
-/** A browser that agreed to show notifications. */
+/** A browser that agreed to show notifications, and which ones. Without any, the row goes. */
 export const pushSubscription = pgTable(
 	"push_subscription",
 	{
@@ -426,6 +428,8 @@ export const pushSubscription = pgTable(
 		userId: userId(),
 		p256dh: text().notNull(),
 		auth: text().notNull(),
+		reminder: boolean().notNull().default(true),
+		challenges: boolean().notNull().default(true),
 	},
 	(t) => [index("push_subscription_user_idx").on(t.userId)],
 );

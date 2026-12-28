@@ -1,9 +1,9 @@
 import { type Db, schema as s } from "@nzd/db";
 import { TRPCError } from "@trpc/server";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, not, sql } from "drizzle-orm";
 import { z } from "zod";
 import { env } from "../../env.ts";
-import { isPushEndpoint, notify } from "../../push.ts";
+import { isPushEndpoint, notify, remindedDevices } from "../../push.ts";
 import { protectedProcedure, router } from "../init.ts";
 import { clock } from "../shared.ts";
 
@@ -21,6 +21,52 @@ async function assertTimeZone(db: Db, timeZone: string) {
 
 const timeZone = z.string().min(1).max(64);
 
+const device = z.object({
+	endpoint: z.string().max(1000).refine(isPushEndpoint, {
+		error: "This browser’s notifications aren’t supported.",
+	}),
+	p256dh: z.string().min(1).max(200),
+	auth: z.string().min(1).max(100),
+});
+
+const p = s.pushSubscription;
+
+/**
+ * Adds a device, or turns one more thing on for it. News of challenges comes with the reminder, but
+ * not the other way round. A shared device follows whoever turned it on last, and forgets what the
+ * person before them had on.
+ */
+async function addDevice(
+	db: Db,
+	userId: string,
+	{ endpoint, ...keys }: z.infer<typeof device>,
+	turnOn: "reminder" | "challenges",
+) {
+	const isTheirs = sql`${p.userId} = excluded.user_id`;
+	await db
+		.insert(p)
+		.values({ userId, endpoint, ...keys, reminder: turnOn === "reminder" })
+		.onConflictDoUpdate({
+			target: p.endpoint,
+			set: {
+				userId,
+				...keys,
+				reminder:
+					turnOn === "reminder" ? true : sql`${isTheirs} and ${p.reminder}`,
+				challenges:
+					turnOn === "challenges"
+						? true
+						: sql`not (${isTheirs}) or ${p.challenges}`,
+			},
+		});
+}
+
+/** One that shows nothing any more has no reason to be kept. */
+const dropIdleDevices = (db: Db, userId: string) =>
+	db
+		.delete(p)
+		.where(and(eq(p.userId, userId), not(p.reminder), not(p.challenges)));
+
 export const remindersRouter = router({
 	get: protectedProcedure.query(async ({ ctx }) => {
 		const userId = ctx.session.user.id;
@@ -29,33 +75,26 @@ export const remindersRouter = router({
 			.from(s.reminder)
 			.where(eq(s.reminder.userId, userId));
 		const devices = await ctx.db
-			.select({ endpoint: s.pushSubscription.endpoint })
-			.from(s.pushSubscription)
-			.where(eq(s.pushSubscription.userId, userId));
+			.select({
+				endpoint: p.endpoint,
+				reminder: p.reminder,
+				challenges: p.challenges,
+			})
+			.from(p)
+			.where(eq(p.userId, userId));
 		return {
 			/** Null when the server has no push keys, so reminders can't be sent. */
 			publicKey: env.VAPID_PUBLIC_KEY ?? null,
 			/** "20:00", or null when it's off. */
 			time: found?.time.slice(0, 5) ?? null,
-			endpoints: devices.map((d) => d.endpoint),
+			/** What each device shows. */
+			devices,
 		};
 	}),
 
 	/** Sets the time and adds this device. */
 	turnOn: protectedProcedure
-		.input(
-			z.object({
-				time: clock,
-				timeZone,
-				device: z.object({
-					endpoint: z.string().max(1000).refine(isPushEndpoint, {
-						error: "This browser’s notifications aren’t supported.",
-					}),
-					p256dh: z.string().min(1).max(200),
-					auth: z.string().min(1).max(100),
-				}),
-			}),
-		)
+		.input(z.object({ time: clock, timeZone, device }))
 		.mutation(async ({ ctx, input: { time, timeZone, device } }) => {
 			const userId = ctx.session.user.id;
 			await assertTimeZone(ctx.db, timeZone);
@@ -68,25 +107,35 @@ export const remindersRouter = router({
 					.insert(s.reminder)
 					.values({ userId, ...values })
 					.onConflictDoUpdate({ target: s.reminder.userId, set: values });
-				// A shared device reminds whoever turned it on last.
-				await tx
-					.insert(s.pushSubscription)
-					.values({ userId, ...device })
-					.onConflictDoUpdate({
-						target: s.pushSubscription.endpoint,
-						set: { userId, p256dh: device.p256dh, auth: device.auth },
-					});
+				await addDevice(tx as unknown as Db, userId, device, "reminder");
 			});
 		}),
 
-	/** On every device. */
+	/** On every device. Those that show news of challenges keep doing that. */
 	turnOff: protectedProcedure.mutation(async ({ ctx }) => {
 		const userId = ctx.session.user.id;
 		await ctx.db.delete(s.reminder).where(eq(s.reminder.userId, userId));
-		await ctx.db
-			.delete(s.pushSubscription)
-			.where(eq(s.pushSubscription.userId, userId));
+		await ctx.db.update(p).set({ reminder: false }).where(eq(p.userId, userId));
+		await dropIdleDevices(ctx.db, userId);
 	}),
+
+	/** News of challenges on this device. */
+	challengesOn: protectedProcedure
+		.input(z.object({ device }))
+		.mutation(({ ctx, input }) =>
+			addDevice(ctx.db, ctx.session.user.id, input.device, "challenges"),
+		),
+
+	challengesOff: protectedProcedure
+		.input(z.object({ endpoint: z.string().max(1000) }))
+		.mutation(async ({ ctx, input: { endpoint } }) => {
+			const userId = ctx.session.user.id;
+			await ctx.db
+				.update(p)
+				.set({ challenges: false })
+				.where(and(eq(p.userId, userId), eq(p.endpoint, endpoint)));
+			await dropIdleDevices(ctx.db, userId);
+		}),
 
 	/** After travelling. Does nothing without a reminder. */
 	moveTo: protectedProcedure
@@ -100,9 +149,9 @@ export const remindersRouter = router({
 		}),
 
 	test: protectedProcedure.mutation(async ({ ctx }) => {
-		const sent = await notify(ctx.db, ctx.session.user.id, {
+		const sent = await notify(ctx.db, remindedDevices(ctx.session.user.id), {
 			title: "Reminders are working",
-			body: "You’ll only hear from us when the day is still a zero.",
+			body: "This one only comes on days that are still a zero.",
 		});
 		if (!sent)
 			throw new TRPCError({
@@ -122,9 +171,9 @@ export const remindersRouter = router({
 		.mutation(async ({ ctx, input: { text, minutes } }) => {
 			const userId = ctx.session.user.id;
 			const [device] = await ctx.db
-				.select({ endpoint: s.pushSubscription.endpoint })
-				.from(s.pushSubscription)
-				.where(eq(s.pushSubscription.userId, userId))
+				.select({ endpoint: p.endpoint })
+				.from(p)
+				.where(remindedDevices(userId))
 				.limit(1);
 			if (!device)
 				throw new TRPCError({
@@ -133,7 +182,7 @@ export const remindersRouter = router({
 				});
 			// ponytail: kept in memory, so a restart or a deploy loses it. Fine for a test.
 			setTimeout(() => {
-				notify(ctx.db, userId, {
+				notify(ctx.db, remindedDevices(userId), {
 					title: text,
 					body: "A test from No Zero Days.",
 				}).catch((error) => console.error("test push:", error));

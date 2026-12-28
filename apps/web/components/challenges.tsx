@@ -9,10 +9,17 @@ import {
 	MAX_DURATION,
 } from "@nzd/db/rules";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { CheckIcon, ChevronRightIcon, FlagIcon } from "lucide-react";
+import {
+	BellIcon,
+	BellOffIcon,
+	CheckIcon,
+	ChevronRightIcon,
+	FlagIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { toast } from "sonner";
 import { DateField } from "@/components/date-field";
 import {
 	Cards,
@@ -34,6 +41,7 @@ import { describeWhen, fits, isCounted } from "@/lib/describe";
 import { plural } from "@/lib/format";
 import { useTRPC } from "@/lib/trpc/client";
 import type { Challenge, Challenges, Habit } from "@/lib/types";
+import { usePush } from "@/lib/use-push";
 import { showError, useTrack, useTracked } from "@/lib/use-track";
 import { cn } from "@/lib/utils";
 
@@ -379,6 +387,70 @@ export function LinkedHabit({
 				</Link>
 			)}
 		</section>
+	);
+}
+
+/**
+ * Whether you hear about this one. Muting is for all your devices. If none of them shows news of
+ * challenges yet, turning it on starts with this one.
+ */
+export function ChallengeBell({ id, muted }: { id: string; muted: boolean }) {
+	const trpc = useTRPC();
+	const router = useRouter();
+	const { publicKey, devices, subscribe, refetch } = usePush();
+	const [busy, setBusy] = useState(false);
+	const mute = useMutation(
+		trpc.challenges.mute.mutationOptions({ onError: showError }),
+	);
+	const turnOn = useMutation(
+		trpc.reminders.challengesOn.mutationOptions({ onError: showError }),
+	);
+	if (!publicKey) return null;
+	const reachable = devices.some((d) => d.challenges);
+	const isOn = reachable && !muted;
+
+	async function toggle() {
+		if (!reachable) {
+			let device: Awaited<ReturnType<typeof subscribe>>;
+			try {
+				device = await subscribe();
+			} catch (error) {
+				toast.error(
+					error instanceof Error
+						? error.message
+						: "That didn’t work. Try again.",
+				);
+				return;
+			}
+			await turnOn.mutateAsync({ device });
+			await refetch();
+		}
+		if (isOn || muted) await mute.mutateAsync({ id, muted: isOn });
+		toast(isOn ? "Muted" : "You’ll get this challenge’s notifications");
+		router.refresh();
+	}
+
+	const label = isOn ? "Mute" : "Turn on notifications";
+	return (
+		<Button
+			variant="outline"
+			className="size-11 rounded-full px-0"
+			aria-label={label}
+			title={label}
+			disabled={busy}
+			onClick={() => {
+				setBusy(true);
+				toggle()
+					.catch(() => {}) // already said
+					.finally(() => setBusy(false));
+			}}
+		>
+			{isOn ? (
+				<BellIcon className="size-5" />
+			) : (
+				<BellOffIcon className="size-5" />
+			)}
+		</Button>
 	);
 }
 

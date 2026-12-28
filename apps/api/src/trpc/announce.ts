@@ -15,7 +15,7 @@ export const io = new Server({ serveClient: false });
 
 /** Only for changes nobody else can ever see. */
 const PRIVATE =
-	/^(reminders\.|setbacks\.|plans\.(?!done|tick)|goals\.(?!reach)|habits\.note$)/;
+	/^(reminders\.|setbacks\.|plans\.(?!done|tick)|goals\.(?!reach)|habits\.note$|challenges\.mute$)/;
 
 const uuid = z.uuid().optional().catch(undefined);
 /** What any change's input can say about what it touches. It hasn't been checked yet. */

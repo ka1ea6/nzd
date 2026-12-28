@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Back } from "@/components/back";
 import {
 	AboutChallenge,
+	ChallengeBell,
 	JoinForm,
 	LeaveChallenge,
 	LinkedHabit,
@@ -71,6 +72,8 @@ export default async function ChallengePage({ params }: Props) {
 	const over = today > challenge.endsOn;
 	const started = today >= challenge.startsOn;
 	const canPost = joined && started && !over;
+	if (joined && !over)
+		await getQueryClient().fetchQuery(trpc.reminders.get.queryOptions());
 	const { habits, areas } = me
 		? await getQueryClient().fetchQuery(trpc.tracked.queryOptions())
 		: { habits: [], areas: [] };
@@ -137,9 +140,17 @@ export default async function ChallengePage({ params }: Props) {
 			<Live challenge={id} />
 			{me && (
 				<div className="flex flex-wrap items-end justify-between gap-2">
-					<Back href="/app/challenges">All challenges</Back>
+					<Back href="/app/challenges">
+						{/* The buttons need the room on a phone. */}
+						<span className="max-sm:sr-only">All challenges</span>
+					</Back>
 					<div className="flex gap-2">
 						{open && !over && <CopyLink path={`/challenges/${id}`} icon />}
+						{joined && !over && (
+							<HydrateClient>
+								<ChallengeBell id={id} muted={challenge.muted} />
+							</HydrateClient>
+						)}
 						{joined && <AboutChallenge>{details}</AboutChallenge>}
 					</div>
 				</div>

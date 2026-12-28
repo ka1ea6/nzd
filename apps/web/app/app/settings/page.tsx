@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import { CalendarSetting } from "@/components/calendar-setting";
 import { EmailSetting } from "@/components/email-setting";
-import { ReminderSettings } from "@/components/reminder-settings";
+import {
+	ChallengeNews,
+	ReminderSettings,
+} from "@/components/reminder-settings";
 import { SignOut } from "@/components/sign-out";
 import { TestNotification } from "@/components/test-notification";
 import { HEX, tint } from "@/lib/colors";
@@ -25,6 +28,17 @@ export default async function SettingsPage() {
 				<HydrateClient>
 					<ReminderSettings />
 					<TestNotification />
+				</HydrateClient>
+			</div>
+			<div className="tile mt-4 p-6! sm:p-8!" style={tint(HEX.orange)}>
+				<h2 className="text-3xl!">Challenges</h2>
+				<p className="mt-3 text-lg">
+					A notification when someone invites you, or when anyone joins, leaves
+					or adds a note in a challenge you’re in. To mute just one, use the
+					bell on its page.
+				</p>
+				<HydrateClient>
+					<ChallengeNews />
 				</HydrateClient>
 			</div>
 			<div className="tile mt-4 p-6! sm:p-8!" style={tint(HEX.green)}>

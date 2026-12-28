@@ -7,6 +7,7 @@ import { addDays, dayIn, MAX_PICTURE, planDay } from "@nzd/db/rules";
 import { eq, inArray, sql } from "drizzle-orm";
 import express from "express";
 import { io as connect, type ManagerOptions } from "socket.io-client";
+import webpush from "web-push";
 import { auth } from "./auth.ts";
 import { db } from "./db.ts";
 import { env } from "./env.ts";
@@ -1040,6 +1041,7 @@ test("the reminder goes out once, and only on a zero day", async () => {
 		auth: "auth",
 	});
 	const at = { time: "00:00", timeZone: "UTC" };
+	const on = { reminder: true, challenges: true };
 	const done = new Error("roll back");
 	// Rolled back at the end, so nobody else's reminder in this database is touched.
 	const work = db.transaction(async (tx) => {
@@ -1088,10 +1090,21 @@ test("the reminder goes out once, and only on a zero day", async () => {
 
 		// A shared device follows whoever turned it on last.
 		await k.reminders.turnOn({ ...at, device: device("eve") });
-		assert.equal((await e.reminders.get()).endpoints.length, 0);
+		assert.equal((await e.reminders.get()).devices.length, 0);
+		// News of challenges stays when the reminder goes, and a device with neither isn't kept.
+		await k.reminders.challengesOff({ endpoint: device("eve").endpoint });
 		await k.reminders.turnOff();
 		const off = await k.reminders.get();
-		assert.deepEqual([off.time, off.endpoints], [null, []]);
+		assert.deepEqual(
+			[off.time, off.devices],
+			[null, [{ ...on, endpoint: device("kal").endpoint, reminder: false }]],
+		);
+		// A device that's handed on doesn't bring the reminder along.
+		await k.reminders.turnOn({ ...at, device: device("kal") });
+		await e.reminders.challengesOn({ device: device("kal") });
+		assert.deepEqual((await e.reminders.get()).devices, [
+			{ endpoint: device("kal").endpoint, reminder: false, challenges: true },
+		]);
 		throw done;
 	});
 	await assert.rejects(work, done);
@@ -1100,6 +1113,105 @@ test("the reminder goes out once, and only on a zero day", async () => {
 	await assert.rejects(eve.reminders.moveTo({ timeZone: "Mars/Base" }), bad);
 	const local = { ...device("x"), endpoint: "https://localhost:4200/" };
 	await assert.rejects(eve.reminders.turnOn({ ...at, device: local }), bad);
+});
+
+test("people hear what happens in their challenges, unless they mute it", async () => {
+	let heard: string[] = [];
+	const send = mock.method(
+		webpush,
+		"sendNotification",
+		async ({ endpoint }: { endpoint: string }, payload: string) => {
+			const { title, body, path } = JSON.parse(payload);
+			assert.equal(title, `Swim ${run}`);
+			heard.push(`${endpoint.split("/").at(-1)} ${body} ${path}`);
+		},
+	);
+	/** What was sent since last asked. */
+	const news = async () => {
+		await new Promise((resolve) => setTimeout(resolve, 150));
+		const all = heard;
+		heard = [];
+		return all;
+	};
+	try {
+		for (const [who, name] of [
+			[kal, "kal"],
+			[eve, "eve"],
+		] as const)
+			await who.reminders.challengesOn({
+				device: {
+					endpoint: `https://fcm.googleapis.com/fcm/send/${name}`,
+					p256dh: "key",
+					auth: "auth",
+				},
+			});
+		const { id } = await kal.challenges.create({
+			name: `Swim ${run}`,
+			about: "",
+			color: "green",
+			kind: "keep",
+			target: 1,
+			period: "day",
+			startsOn: today,
+			endsOn: addDays(today, 3),
+			open: false,
+			habitId: null,
+			today,
+		});
+		const page = `/challenges/${id}`;
+		const them = { id, username: names.eve };
+		await kal.challenges.invite(them);
+		await kal.challenges.invite(them); // nothing new
+		assert.deepEqual(await news(), [`eve ${names.kal} invited you. ${page}`]);
+		await assert.rejects(eve.challenges.mute({ id, muted: true }), {
+			code: "NOT_FOUND", // not in it yet
+		});
+		await eve.challenges.join({ id, today, habitId: null });
+		assert.deepEqual(await news(), [`kal ${names.eve} joined. ${page}`]);
+		const post = { id, today, note: "", pictures: [] };
+		await eve.challenges.post({ ...post, note: "Cold!" });
+		assert.deepEqual(await news(), [`kal ${names.eve}: Cold! ${page}`]);
+
+		// Muted: only for whoever muted it, and nobody else is told.
+		await kal.challenges.mute({ id, muted: true });
+		assert.equal((await kal.challenges.get({ id, today })).muted, true);
+		assert.equal((await eve.challenges.get({ id, today })).muted, false);
+		await eve.challenges.post({ ...post, note: "Again" });
+		await kal.challenges.post({ ...post, note: "Nice" });
+		assert.deepEqual(await news(), [`eve ${names.kal}: Nice ${page}`]);
+		await kal.challenges.mute({ id, muted: false });
+
+		// Over and over is only heard a few times.
+		const heardOf: string[] = [];
+		for (let i = 0; i < 5; i++) {
+			await eve.challenges.leave({ id });
+			await kal.challenges.invite(them);
+			await eve.challenges.join({
+				id,
+				today,
+				habitId: (await habit(eve, `Swim ${run}`)).id,
+			});
+			heardOf.push(...(await news()));
+		}
+		const count = (text: string) =>
+			heardOf.filter((line) => line.includes(text)).length;
+		// Eve joined it once before. Invites count for all of Kal's challenges together.
+		assert.deepEqual([count("left."), count("joined.")], [3, 2]);
+		assert.ok(count("invited") < 3);
+
+		await kal.challenges.removePerson(them);
+		assert.deepEqual(await news(), [
+			`eve ${names.kal} took you out. /app/challenges`,
+		]);
+		await kal.challenges.invite(them);
+		await kal.challenges.remove({ id }); // only invited, so there's nothing to tell
+		assert.deepEqual(await news(), []);
+	} finally {
+		await db
+			.delete(s.pushSubscription)
+			.where(inArray(s.pushSubscription.userId, ids));
+		send.mock.restore();
+	}
 });
 
 test("open pages hear about changes to what they show, and nothing else", async () => {

@@ -20,10 +20,12 @@ import {
 	gte,
 	inArray,
 	isNull,
+	ne,
 	or,
 	sql,
 } from "drizzle-orm";
 import { z } from "zod";
+import { tellChallenge, tooOften } from "../../push.ts";
 import { protectedProcedure, publicProcedure, router } from "../init.ts";
 import {
 	anyDay,
@@ -108,12 +110,16 @@ export async function assertPicture(
 	await visible(db, found.challengeId, me);
 }
 
-/** Ends someone's part in it, invite included. */
+/** Ends someone's part in it, invite included. Returns what that was, if they were in. */
 async function drop(db: Db, challengeId: string, userId: string) {
-	for (const table of [s.challengeMember, s.challengeInvite])
-		await db
-			.delete(table)
-			.where(and(eq(table.challengeId, challengeId), eq(table.userId, userId)));
+	const mine = (table: typeof s.challengeMember | typeof s.challengeInvite) =>
+		and(eq(table.challengeId, challengeId), eq(table.userId, userId));
+	const [member] = await db
+		.delete(s.challengeMember)
+		.where(mine(s.challengeMember))
+		.returning({ muted: s.challengeMember.muted });
+	await db.delete(s.challengeInvite).where(mine(s.challengeInvite));
+	return member;
 }
 
 /** Throws unless it's their own habit and it can be ticked for what the challenge asks. */
@@ -259,6 +265,7 @@ export const challengesRouter = router({
 						userId: m.userId,
 						username: s.user.name,
 						habitId: m.habitId,
+						muted: m.muted,
 						since: s.habit.since,
 					})
 					.from(m)
@@ -318,6 +325,8 @@ export const challengesRouter = router({
 				joined,
 				/** What you track it with, if you're in. Nobody else's is given away. */
 				habitId: members.find((m) => m.userId === me)?.habitId ?? null,
+				/** Whether you muted it. Nobody else is told. */
+				muted: members.find((m) => m.userId === me)?.muted ?? false,
 				total: challengeTotal(challenge),
 				/** The highest score first; whoever joined earlier goes first on a tie. */
 				members: members
@@ -360,8 +369,28 @@ export const challengesRouter = router({
 	remove: protectedProcedure
 		.input(z.object({ id: z.uuid() }))
 		.mutation(async ({ ctx, input }) => {
-			await ownChallenge(ctx.db, input.id, ctx.session.user.id);
+			const me = ctx.session.user.id;
+			const challenge = await ownChallenge(ctx.db, input.id, me);
+			const m = s.challengeMember;
+			// They're gone along with it.
+			const others = await ctx.db
+				.select({ id: m.userId })
+				.from(m)
+				.where(
+					and(
+						eq(m.challengeId, input.id),
+						eq(m.muted, false),
+						ne(m.userId, me),
+					),
+				);
 			await ctx.db.delete(s.challenge).where(eq(s.challenge.id, input.id));
+			void tellChallenge(
+				ctx.db,
+				me,
+				challenge,
+				(who) => `${who} deleted this challenge.`,
+				{ to: others.map((other) => other.id), path: "/app/challenges" },
+			);
 		}),
 
 	join: protectedProcedure
@@ -375,6 +404,8 @@ export const challengesRouter = router({
 			await ctx.db.transaction((tx) =>
 				enter(tx as unknown as Db, me, challenge, input),
 			);
+			if (!tooOften("join", me, input.id))
+				void tellChallenge(ctx.db, me, challenge, (who) => `${who} joined.`);
 		}),
 
 	/** Tracks it with another of your habits from now on. The score is then what's logged on that one. */
@@ -399,7 +430,27 @@ export const challengesRouter = router({
 		.input(z.object({ id: z.uuid() }))
 		.mutation(async ({ ctx, input }) => {
 			const me = ctx.session.user.id;
-			await drop(ctx.db, input.id, me);
+			const member = await drop(ctx.db, input.id, me);
+			if (!member || tooOften("leave", me, input.id)) return;
+			const [challenge] = await ctx.db
+				.select()
+				.from(s.challenge)
+				.where(eq(s.challenge.id, input.id));
+			if (challenge)
+				void tellChallenge(ctx.db, me, challenge, (who) => `${who} left.`);
+		}),
+
+	/** No more notifications about this one, on any device, or have them back. */
+	mute: protectedProcedure
+		.input(z.object({ id: z.uuid(), muted: z.boolean() }))
+		.mutation(async ({ ctx, input: { id, muted } }) => {
+			const m = s.challengeMember;
+			const [found] = await ctx.db
+				.update(m)
+				.set({ muted })
+				.where(and(eq(m.challengeId, id), eq(m.userId, ctx.session.user.id)))
+				.returning({ muted: m.muted });
+			if (!found) throw notFound();
 		}),
 
 	/** A note, pictures or both, for everyone who can see the challenge. */
@@ -448,6 +499,11 @@ export const challengesRouter = router({
 				if (used.length !== new Set(pictures).size)
 					throw refuse("A picture is missing. Add it again.");
 			});
+			void tellChallenge(ctx.db, me, challenge, (who) =>
+				note
+					? `${who}: ${note}`
+					: `${who} added ${pictures.length === 1 ? "a picture" : `${pictures.length} pictures`}.`,
+			);
 		}),
 
 	/** Your own, or anyone's in a challenge you made. */
@@ -481,12 +537,23 @@ export const challengesRouter = router({
 		.input(z.object({ id: z.uuid(), username }))
 		.mutation(async ({ ctx, input }) => {
 			const me = ctx.session.user.id;
-			await ownChallenge(ctx.db, input.id, me);
+			const challenge = await ownChallenge(ctx.db, input.id, me);
 			const userId = await findPerson(ctx.db, input.username, me);
-			await ctx.db
+			const [added] = await ctx.db
 				.insert(s.challengeInvite)
 				.values({ challengeId: input.id, userId })
-				.onConflictDoNothing();
+				.onConflictDoNothing()
+				.returning({ userId: s.challengeInvite.userId });
+			if (!added || tooOften("invite", me, userId)) return;
+			const { joined } = await visible(ctx.db, input.id, userId);
+			if (!joined)
+				void tellChallenge(
+					ctx.db,
+					me,
+					challenge,
+					(who) => `${who} invited you.`,
+					{ to: [userId] },
+				);
 		}),
 
 	/** Takes back an invite, or takes them off the leaderboard. They keep their habit. */
@@ -494,8 +561,16 @@ export const challengesRouter = router({
 		.input(z.object({ id: z.uuid(), username }))
 		.mutation(async ({ ctx, input }) => {
 			const me = ctx.session.user.id;
-			await ownChallenge(ctx.db, input.id, me);
+			const challenge = await ownChallenge(ctx.db, input.id, me);
 			const userId = await findPerson(ctx.db, input.username, me);
-			await drop(ctx.db, input.id, userId);
+			const member = await drop(ctx.db, input.id, userId);
+			if (member && !member.muted && !tooOften("out", me, userId))
+				void tellChallenge(
+					ctx.db,
+					me,
+					challenge,
+					(who) => `${who} took you out.`,
+					{ to: [userId], path: "/app/challenges" },
+				);
 		}),
 });
