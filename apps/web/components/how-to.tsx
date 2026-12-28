@@ -17,6 +17,20 @@ const videoClass =
 const clock = (seconds: number) =>
 	`${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 
+/** AV1 is a third smaller, and sharper. Phones that can't play it take the other one. */
+function Sources({ name, start }: { name: string; start?: number }) {
+	const at = start ? `#t=${start}` : "";
+	return (
+		<>
+			<source
+				src={`/videos/${name}.av1.mp4${at}`}
+				type='video/mp4; codecs="av01.0.05M.08, mp4a.40.2"'
+			/>
+			<source src={`/videos/${name}.mp4${at}`} type="video/mp4" />
+		</>
+	);
+}
+
 /** The two videos, and the parts of the long one. The address follows the part, so it can be shared. */
 export function HowTo({ part: first }: { part?: Part }) {
 	/** None is the short video. */
@@ -94,27 +108,29 @@ export function HowTo({ part: first }: { part?: Part }) {
 				{/* biome-ignore lint/a11y/useMediaCaption: they're part of the picture. */}
 				<video
 					ref={short}
-					src="/videos/short.mp4"
 					poster="/videos/short.jpg"
 					aria-label="No Zero Days in 2 minutes"
 					controls
 					playsInline
-					preload={first ? "none" : "metadata"}
+					preload="none"
 					hidden={!!part}
 					className={videoClass}
-				/>
+				>
+					<Sources name="short" />
+				</video>
 				{/* biome-ignore lint/a11y/useMediaCaption: they're part of the picture. */}
 				<video
 					ref={long}
-					src={`/videos/tap-by-tap.mp4${first?.start ? `#t=${first.start}` : ""}`}
 					poster={first?.start ? undefined : "/videos/tap-by-tap.jpg"}
 					aria-label="How to use No Zero Days, tap by tap"
 					controls
 					playsInline
-					preload={first ? "metadata" : "none"}
+					preload="metadata" // so a part starts soon after it's tapped
 					hidden={!part}
 					className={videoClass}
-				/>
+				>
+					<Sources name="tap-by-tap" start={first?.start} />
+				</video>
 			</section>
 
 			<section>

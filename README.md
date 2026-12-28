@@ -110,7 +110,7 @@ It needs a VAPID key pair in `apps/api/.env`: run `bun run --cwd apps/api push:k
 
 `/how-to` has two videos that anyone can open: a short one, and one that goes tap by tap. `/how-to?part=goal` opens the long one at a part, and Share sends whichever is open. A chat shows `app/(open)/how-to/opengraph-image.jpg` with the link.
 
-The videos are made outside this repo. `apps/web/public/videos` has 720p copies, small enough to come with the site. When the long one is made again, copy its chapters' times to `apps/web/lib/how-to.ts`, plus half a second so each part has slid in.
+The videos are made outside this repo. `apps/web/public/videos` has 720p copies, small enough to come with the site. Each is there twice: AV1, which is a third smaller and sharper, and H.264 for phones that can't play that. When the long one is made again, copy its chapters' times to `apps/web/lib/how-to.ts`, plus half a second so each part has slid in.
 
 ## Accounts
 
