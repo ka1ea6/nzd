@@ -200,7 +200,7 @@ function MonthPopover({
 						initialFocus={() =>
 							days.current?.querySelector<HTMLElement>("[tabindex='0']") ?? true
 						}
-						className="max-h-(--available-height) w-84 max-w-[calc(100vw-1.5rem)] origin-(--transform-origin) overflow-y-auto rounded-2xl bg-popover p-4 text-popover-foreground shadow-[0_12px_40px_rgb(23_26_43/0.22)] outline-none transition duration-150 data-ending-style:scale-97 data-starting-style:scale-97 data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-none"
+						className="max-h-(--available-height) w-84 max-w-[calc(100vw-1.5rem)] origin-(--transform-origin) scroll-pt-14 overflow-y-auto rounded-2xl bg-popover p-4 text-popover-foreground shadow-[0_12px_40px_rgb(23_26_43/0.22)] outline-none transition duration-150 data-ending-style:scale-97 data-starting-style:scale-97 data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-none"
 					>
 						<Month
 							{...props}
@@ -288,7 +288,8 @@ function Month({
 					options={Object.keys(CALENDARS) as Calendar[]}
 				/>
 			</fieldset>
-			<div className="mt-3 mb-1 flex items-center">
+			{/* On a short screen the days scroll, and it opens at the picked one. */}
+			<div className="sticky top-0 z-10 mt-3 mb-1 flex items-center bg-popover">
 				{isLong && jump("Year before", -year, ChevronsLeftIcon)}
 				{jump("Month before", -1, ChevronLeftIcon)}
 				<p
