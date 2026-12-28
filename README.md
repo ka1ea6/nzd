@@ -87,6 +87,12 @@ Something to do or avoid together for 1 to 366 days, either invite only or open 
 
 Every change to what's tracked shows at once and is saved behind it. `apps/web/lib/changes.ts` says what each one does to the data, and `useTracked` puts the ones still being saved on top of what the server last sent. They're saved one at a time, in order. One that fails drops out again, and if the server couldn't be reached it can be sent again from the message. The browser picks the ids of what it adds, so something can be ticked or undone before it's saved. A new kind of change needs its function there, and it must be safe to apply twice.
 
+## Changing pages
+
+A tap changes the page at once. `loading.tsx` shows its outline (`apps/web/components/loading.tsx`), which Next loads ahead, only in production.
+
+Most pages in `/app` export `unstable_dynamicStaleTime`, so for 5 minutes the browser goes back to them without the outline. That's only right for a page whose data all comes from queries, which show the newest they have and load again behind it. Settings, a challenge's own page and `/s/<id>` are built on the server, so they always load again. `router.refresh()` makes the browser forget every page it kept.
+
 ## Live updates
 
 Pages that show other people's things load again by themselves when one of those changes: a challenge, something shared, the lists of both, and Today. Each stays connected to `/trpc/live` with Socket.IO while it's in view (`apps/web/components/live.tsx`, `apps/api/src/live.ts`), and catches up when it comes back into view or the connection returns.
@@ -112,7 +118,7 @@ It needs a VAPID key pair in `apps/api/.env`: run `bun run --cwd apps/api push:k
 
 ## The how-to page
 
-`/how-to` has two videos that anyone can open: a short one, and one that goes tap by tap. `/how-to?part=goal` opens the long one at a part, and Share sends whichever is open. A chat shows `app/(open)/how-to/opengraph-image.jpg` with the link.
+`/how-to` has two videos that anyone can open: a short one, and one that goes tap by tap. `/how-to?part=goal` opens the long one at a part, and Share sends whichever is open. A chat shows `app/(site)/(open)/how-to/opengraph-image.jpg` with the link.
 
 The videos are made outside this repo. `apps/web/public/videos` has 720p copies, small enough to come with the site. Each is there twice: AV1, which is a third smaller and sharper, and H.264 for phones that can't play that. When the long one is made again, copy its chapters' times to `apps/web/lib/how-to.ts`, plus half a second so each part has slid in.
 

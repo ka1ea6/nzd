@@ -55,6 +55,18 @@ function remember(name: "graph" | "range", value: string) {
 	document.cookie = `${name}=${value};path=/;max-age=31536000;samesite=lax`;
 }
 
+/** The cookie again, for when the browser still had the page from before it changed. */
+const recall = <T extends string>(
+	name: "graph" | "range",
+	options: readonly T[],
+	saved: T,
+) =>
+	typeof document === "undefined"
+		? saved
+		: (options.find((o) =>
+				document.cookie.split("; ").includes(`${name}=${o}`),
+			) ?? saved);
+
 /** Everything there is to know about how it's going, good or bad. */
 export function Progress({
 	today,
@@ -75,8 +87,8 @@ export function Progress({
 	useLocalDay(today);
 	const data = useTracked();
 	const dates = useDates();
-	const [range, setRange] = useState(savedRange);
-	const [graph, setGraph] = useState(savedGraph);
+	const [range, setRange] = useState(() => recall("range", RANGES, savedRange));
+	const [graph, setGraph] = useState(() => recall("graph", GRAPHS, savedGraph));
 	const done = doneByDay(data);
 	const steps = stepsByDay(data);
 	const calendar = dayCalendar(data, joined, today);
@@ -163,7 +175,7 @@ export function Progress({
 			<div className="max-sm:hidden">
 				<Back />
 			</div>
-			<div className="mt-5 flex flex-wrap items-end justify-between gap-x-8 gap-y-6">
+			<div className="mt-4 flex flex-wrap items-end sm:mt-5 justify-between gap-x-8 gap-y-6">
 				<h1>Your progress</h1>
 				<fieldset className="w-full sm:w-96">
 					<legend className="sr-only">How far back to look</legend>

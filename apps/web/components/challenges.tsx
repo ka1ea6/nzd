@@ -8,7 +8,12 @@ import {
 	type Kind,
 	MAX_DURATION,
 } from "@nzd/db/rules";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import {
+	useMutation,
+	useQuery,
+	useQueryClient,
+	useSuspenseQuery,
+} from "@tanstack/react-query";
 import {
 	BellIcon,
 	BellOffIcon,
@@ -37,8 +42,14 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { HEX, paint, tint } from "@/lib/colors";
 import { useDates } from "@/lib/dates";
-import { describeWhen, fits, isCounted } from "@/lib/describe";
-import { plural } from "@/lib/format";
+import {
+	describeChallenge,
+	describeWhen,
+	fits,
+	isCounted,
+	people,
+} from "@/lib/describe";
+import { LIST_STALE, plural } from "@/lib/format";
 import { useTRPC } from "@/lib/trpc/client";
 import type { Challenge, Challenges, Habit } from "@/lib/types";
 import { usePush } from "@/lib/use-push";
@@ -47,10 +58,22 @@ import { cn } from "@/lib/utils";
 
 const LENGTHS = ["7", "14", "30", "90", "Other"] as const;
 
+/** Loads the lists of challenges again, so they're right before they're next on screen. */
+function useReloadLists() {
+	const trpc = useTRPC();
+	const queryClient = useQueryClient();
+	return () =>
+		queryClient.invalidateQueries({
+			queryKey: trpc.challenges.list.queryKey(),
+			refetchType: "all",
+		});
+}
+
 function ChallengeForm({ today }: { today: Day }) {
 	const dates = useDates();
 	const trpc = useTRPC();
 	const router = useRouter();
+	const reloadLists = useReloadLists();
 	const [name, setName] = useState("");
 	const [about, setAbout] = useState("");
 	const [kind, setKind] = useState<Kind>("keep");
@@ -63,7 +86,10 @@ function ChallengeForm({ today }: { today: Day }) {
 	const [color, setColor] = useState("green");
 	const create = useMutation(
 		trpc.challenges.create.mutationOptions({
-			onSuccess: ({ id }) => router.push(`/challenges/${id}`),
+			onSuccess: ({ id }) => {
+				void reloadLists();
+				router.push(`/challenges/${id}`);
+			},
 			onError: showError,
 		}),
 	);
@@ -609,6 +635,77 @@ export function LogChallenge({
 	);
 }
 
+/** Everything there is to join, by how much it's yours. */
+export function ChallengeList({ today }: { today: Day }) {
+	const trpc = useTRPC();
+	const { data: all } = useSuspenseQuery({
+		...trpc.challenges.list.queryOptions({ today }),
+		staleTime: LIST_STALE,
+	});
+	const live = all.filter((c) => c.endsOn >= today);
+	const yours = live.filter((c) => c.joined || c.isMine);
+	const invited = live.filter((c) => c.invited && !yours.includes(c));
+	const groups: [string, Challenges][] = [
+		["You’re invited", invited],
+		["Yours", yours],
+		[
+			"Open to everyone",
+			live.filter((c) => !yours.includes(c) && !invited.includes(c)),
+		],
+		["Finished", all.filter((c) => c.endsOn < today)],
+	];
+	return (
+		<>
+			{groups.map(
+				([title, some]) =>
+					some.length > 0 && (
+						<section key={title} className="mt-10">
+							<h2 className="mb-4">{title}</h2>
+							<ul className="grid gap-3 sm:grid-cols-2 md:gap-4">
+								{some.map((c) => (
+									<ChallengeCard key={c.id} challenge={c} today={today} />
+								))}
+							</ul>
+						</section>
+					),
+			)}
+			{!all.length && (
+				<p className="mt-10 text-lg">
+					None yet. Start the first one, then invite people by username or open
+					it to everyone.
+				</p>
+			)}
+		</>
+	);
+}
+
+function ChallengeCard({
+	challenge: c,
+	today,
+}: {
+	challenge: Challenges[number];
+	today: Day;
+}) {
+	const dates = useDates();
+	return (
+		<li>
+			<Link
+				href={`/challenges/${c.id}`}
+				className="tile block h-full no-underline"
+				style={{ background: paint(c.color) }}
+			>
+				<h3 className="wrap-anywhere text-2xl">{c.name}</h3>
+				<p className="mt-2">{describeChallenge(c)}</p>
+				<p className="mt-6 text-sm">
+					<span className="font-semibold">{describeWhen(c, today, dates)}</span>
+					<br />
+					{people(c.people)} in, started by {c.isMine ? "you" : c.creator}
+				</p>
+			</Link>
+		</li>
+	);
+}
+
 /** The home page's challenges: yours to tick, and the ones you're asked to join. */
 export function MyChallenges({
 	challenges,
@@ -681,10 +778,14 @@ export function MyChallenges({
 export function LeaveChallenge({ id }: { id: string }) {
 	const trpc = useTRPC();
 	const router = useRouter();
+	const reloadLists = useReloadLists();
 	const leave = useMutation(
 		trpc.challenges.leave.mutationOptions({
 			// An invite goes with it, so the page may not be theirs to see any more.
-			onSuccess: () => router.push("/app/challenges"),
+			onSuccess: async () => {
+				await reloadLists();
+				router.push("/app/challenges");
+			},
 			onError: showError,
 		}),
 	);
@@ -779,13 +880,17 @@ export function ManageChallenge({
 	const trpc = useTRPC();
 	const router = useRouter();
 	const change = useChange();
+	const reloadLists = useReloadLists();
 	const invite = useMutation(trpc.challenges.invite.mutationOptions(change));
 	const drop = useMutation(
 		trpc.challenges.removePerson.mutationOptions(change),
 	);
 	const remove = useMutation(
 		trpc.challenges.remove.mutationOptions({
-			onSuccess: () => router.push("/app/challenges"),
+			onSuccess: async () => {
+				await reloadLists();
+				router.push("/app/challenges");
+			},
 			onError: showError,
 		}),
 	);

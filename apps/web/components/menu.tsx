@@ -14,7 +14,7 @@ import { usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
 
 /** `within` is every address that belongs to the page, for the tab that stays lit on them. */
-const pages = [
+export const pages = [
 	{
 		href: "/app",
 		name: "Today",

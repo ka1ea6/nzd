@@ -34,7 +34,7 @@ import { WinForm, WinLine, WinRow } from "@/components/wins";
 import { areaHex, tint } from "@/lib/colors";
 import { useDates } from "@/lib/dates";
 import { dayCalendar } from "@/lib/describe";
-import { areaHref, plural } from "@/lib/format";
+import { areaHref, LIST_STALE, plural } from "@/lib/format";
 import { useTRPC } from "@/lib/trpc/client";
 import type { Area, Habit } from "@/lib/types";
 import { useLocalDay } from "@/lib/use-local-day";
@@ -91,6 +91,7 @@ export function Tracker({
 	const { data: all } = useQuery({
 		...trpc.challenges.list.queryOptions({ today }),
 		enabled: isToday,
+		staleTime: LIST_STALE,
 	});
 	const challenges = (isToday && all ? all : [])
 		.filter((c) => c.endsOn >= today && (c.joined || c.isMine || c.invited))

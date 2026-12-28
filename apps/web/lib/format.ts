@@ -162,3 +162,6 @@ export const plural = (
 	n: number,
 	unit: Period | "step" | "slip" | "milestone",
 ) => `${n} ${unit}${n === 1 ? "" : "s"}`;
+
+/** Lists of what others do: long enough not to load twice as the page opens, and no longer. */
+export const LIST_STALE = 5_000;

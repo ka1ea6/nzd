@@ -1,10 +1,8 @@
 import Link from "next/link";
-import { SiteHeader } from "@/components/header";
 import { Identify } from "@/components/identify";
 import { Install } from "@/components/install";
 import { buttonVariants } from "@/components/ui/button";
-import { CalendarProvider } from "@/lib/dates";
-import { getCalendar, getMe } from "@/lib/me";
+import { getMe } from "@/lib/me";
 
 export default async function SignedInLayout({
 	children,
@@ -13,9 +11,8 @@ export default async function SignedInLayout({
 }) {
 	const { id, name } = await getMe();
 	return (
-		<CalendarProvider calendar={await getCalendar()}>
+		<>
 			<Identify id={id} username={name} />
-			<SiteHeader />
 			<main className="mx-auto max-w-5xl">{children}</main>
 			<footer className="mx-auto mt-14 flex max-w-5xl flex-wrap gap-x-6 gap-y-3">
 				<Install variant="link" className="border-x-0" />
@@ -30,6 +27,6 @@ export default async function SignedInLayout({
 					How to use it
 				</Link>
 			</footer>
-		</CalendarProvider>
+		</>
 	);
 }
