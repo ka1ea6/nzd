@@ -1,6 +1,7 @@
 import { type Day, habitStreak, isSafe, MAX_COUNT } from "@nzd/db/rules";
-import { CheckIcon, MinusIcon, PlusIcon } from "lucide-react";
+import { CheckIcon, MinusIcon, PencilIcon, PlusIcon } from "lucide-react";
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { Flame } from "@/components/streak";
 import { Button } from "@/components/ui/button";
 import { describeStreak, isCounted } from "@/lib/describe";
@@ -30,6 +31,27 @@ export const Circle = ({
 	</span>
 );
 
+/** Logs a habit so many times on a day. At none its note goes too, so there's a way back. */
+function useMark(habit: Habit, day: Day) {
+	const { mark, noteHabit } = useTrack();
+	const { id, name } = habit;
+	return (next: number, onSuccess?: () => void) => {
+		const count = habit.entries[day] ?? 0;
+		const note = habit.notes[day];
+		mark.mutate({ id, day, count: next }, { onSuccess });
+		if (!next && note)
+			toast(`Removed the note on ${name} too`, {
+				action: {
+					label: "Undo",
+					onClick: () => {
+						mark.mutate({ id, day, count });
+						noteHabit.mutate({ id, day, note });
+					},
+				},
+			});
+	};
+}
+
 /** Ticks a habit, counts it up, or for one you're cutting down on, logs it. */
 export function HabitControl({
 	habit,
@@ -42,11 +64,10 @@ export function HabitControl({
 	name?: string;
 	onSaved?: () => void;
 }) {
-	const { mark } = useTrack();
-	const { id, target } = habit;
+	const mark = useMark(habit, day);
+	const { target } = habit;
 	const count = habit.entries[day] ?? 0;
-	const set = (next: number) =>
-		mark.mutate({ id, day, count: next }, { onSuccess: onSaved });
+	const set = (next: number) => mark(next, onSaved);
 
 	const isStop = habit.kind === "stop";
 	const counted = isCounted(habit);
@@ -119,49 +140,88 @@ export const HabitFlame = ({ habit, day }: { habit: Habit; day: Day }) => (
 	/>
 );
 
-/** A habit in its area's folder. */
+/** A habit in its area's folder. Once there's something logged, a note can go with it. */
 export function HabitRow({ habit, day }: { habit: Habit; day: Day }) {
-	const { mark } = useTrack();
-	const { id, name } = habit;
+	const mark = useMark(habit, day);
+	const [isNoting, setNoting] = useState(false);
+	const { name } = habit;
 	const count = habit.entries[day] ?? 0;
 	const isStop = habit.kind === "stop";
-
+	const hasField =
+		count > 0 && (isStop || isNoting || Boolean(habit.notes[day]));
 	// A plain tick can be tapped anywhere on the line.
-	if (!isStop && !isCounted(habit))
-		return (
-			<li>
-				<button
-					type="button"
-					aria-pressed={count > 0}
-					onClick={() => mark.mutate({ id, day, count: count ? 0 : 1 })}
-					className={rowClass}
-				>
-					<span className="wrap-anywhere min-w-0 flex-1">{name}</span>
-					<HabitFlame habit={habit} day={day} />
-					<Circle filled={count > 0}>{count > 0 && <CheckIcon />}</Circle>
-				</button>
-			</li>
-		);
-
+	const isPlain = !isStop && !isCounted(habit);
 	return (
-		<li className={rowClass}>
-			<div className={cn("min-w-0 flex-1", isStop && count && "pt-3 pb-1.5")}>
-				<span className="wrap-anywhere">{name}</span>
-				{isStop && count > 0 && <SlipNote key={day} habit={habit} day={day} />}
+		<li className={cn(rowClass, "relative")}>
+			<div className={cn("min-w-0 flex-1", hasField && "pt-3 pb-1.5")}>
+				{isPlain ? (
+					<button
+						type="button"
+						aria-pressed={count > 0}
+						onClick={() => mark(count ? 0 : 1)}
+						className="wrap-anywhere text-left after:absolute after:inset-0"
+					>
+						{name}
+					</button>
+				) : (
+					<span className="wrap-anywhere">{name}</span>
+				)}
+				{count > 0 && !hasField && (
+					<button
+						type="button"
+						aria-label={`Add a note to ${name}`}
+						onClick={() => setNoting(true)}
+						// Small, but it can be tapped as easily as the rest.
+						className="relative z-1 ml-2 inline-grid size-5 place-items-center align-[-0.2em] text-(--soft) before:absolute before:-inset-3"
+					>
+						<PencilIcon className="size-3.5" />
+					</button>
+				)}
+				{hasField && (
+					<NoteField
+						key={day}
+						habit={habit}
+						day={day}
+						autoFocus={isNoting}
+						onFocus={() => setNoting(true)}
+						onLeave={() => setNoting(false)}
+					/>
+				)}
 			</div>
 			<HabitFlame habit={habit} day={day} />
-			<HabitControl habit={habit} day={day} />
+			{isPlain ? (
+				<Circle filled={count > 0}>{count > 0 && <CheckIcon />}</Circle>
+			) : (
+				<HabitControl habit={habit} day={day} />
+			)}
 		</li>
 	);
 }
 
-/** What set off a slip, if they want to say. Saves itself shortly after they stop typing. */
-function SlipNote({ habit, day }: { habit: Habit; day: Day }) {
-	const { mutate } = useTrack().noteSlip;
+/**
+ * What set off a slip, or anything about a day it was done, if they want to say. Saves itself
+ * shortly after they stop typing.
+ */
+function NoteField({
+	habit,
+	day,
+	autoFocus,
+	onFocus,
+	onLeave,
+}: {
+	habit: Habit;
+	day: Day;
+	autoFocus: boolean;
+	onFocus: () => void;
+	/** It was left empty. */
+	onLeave: () => void;
+}) {
+	const { mutate } = useTrack().noteHabit;
 	const { id, name } = habit;
 	const saved = habit.notes[day] ?? "";
 	const [note, setNote] = useState(saved);
 	const changed = note.trim() !== saved;
+	const label = habit.kind === "stop" ? "What set it off?" : "Add a note";
 	useEffect(() => {
 		if (!changed) return;
 		const timer = setTimeout(() => mutate({ id, day, note }), 700);
@@ -171,14 +231,20 @@ function SlipNote({ habit, day }: { habit: Habit; day: Day }) {
 		<input
 			value={note}
 			onChange={(event) => setNote(event.target.value)}
-			// Leaving, for another page or a closed folder, can't wait for the timer.
-			onBlur={() => changed && mutate({ id, day, note })}
+			// biome-ignore lint/a11y/noAutofocus: only once they asked for it.
+			autoFocus={autoFocus}
+			onFocus={onFocus}
+			onBlur={() => {
+				// Leaving, for another page or a closed folder, can't wait for the timer.
+				if (changed) mutate({ id, day, note });
+				if (!note.trim()) onLeave();
+			}}
 			onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
-			aria-label={`What set it off? ${name}`}
-			placeholder="What set it off?"
+			aria-label={`${label} ${name}`}
+			placeholder={label}
 			maxLength={200}
 			autoComplete="off"
-			className="block h-8 w-full bg-transparent text-base text-(--soft) outline-none placeholder:text-(--soft)"
+			className="relative z-1 block h-8 w-full bg-transparent text-base text-(--soft) outline-none placeholder:text-(--soft)"
 		/>
 	);
 }

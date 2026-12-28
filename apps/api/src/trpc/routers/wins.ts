@@ -2,7 +2,14 @@ import { schema as s } from "@nzd/db";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { protectedProcedure, router } from "../init.ts";
-import { assertOwnArea, line, newId, notFound, pastDay } from "../shared.ts";
+import {
+	assertOwnArea,
+	line,
+	newId,
+	note,
+	notFound,
+	pastDay,
+} from "../shared.ts";
 
 export const winsRouter = router({
 	add: protectedProcedure
@@ -12,6 +19,7 @@ export const winsRouter = router({
 				areaId: z.uuid().nullable(),
 				day: pastDay,
 				text: line(200),
+				note,
 			}),
 		)
 		.mutation(async ({ ctx, input }) => {
@@ -30,6 +38,7 @@ export const winsRouter = router({
 				id: z.uuid(),
 				areaId: z.uuid().nullable(),
 				text: line(200),
+				note,
 			}),
 		)
 		.mutation(async ({ ctx, input: { id, ...fields } }) => {

@@ -38,6 +38,14 @@ export const anyDay = z
 		error: "Not a date",
 	});
 
+/** Empty for none. */
+export const note = z
+	.string()
+	.trim()
+	.max(200)
+	.nullish()
+	.transform((text) => (text === "" ? null : text));
+
 /** "14:05" */
 export const clock = z
 	.string()

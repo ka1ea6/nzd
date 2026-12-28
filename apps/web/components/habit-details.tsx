@@ -79,7 +79,11 @@ export function HabitDetails({
 	const start = habitStart(habit, created);
 	const paused = describePause(habit, today, dates);
 	const left = habit.archived ? null : describeDue(habit, today, dates);
-	const slips = Object.keys(entries).sort().reverse();
+	// Every slip, or only the days that have a note.
+	const noted = Object.keys(entries)
+		.filter((d) => isStop || notes[d])
+		.sort()
+		.reverse();
 
 	const monthAgo = addDays(today, -29);
 	const recent = countBetween(entries, monthAgo, today);
@@ -215,11 +219,11 @@ export function HabitDetails({
 				</p>
 			</section>
 
-			{isStop && slips.length > 0 && (
-				<section className="mt-14" aria-label="Slips">
-					<h2 className="text-3xl!">What set it off</h2>
+			{noted.length > 0 && (
+				<section className="mt-14" aria-label={isStop ? "Slips" : "Notes"}>
+					<h2 className="text-3xl!">{isStop ? "What set it off" : "Notes"}</h2>
 					<dl className="mt-5 grid grid-cols-[max-content_1fr] gap-x-8 gap-y-2.5">
-						{slips.map((d) => (
+						{noted.map((d) => (
 							<div key={d} className="col-span-2 grid grid-cols-subgrid">
 								<dt>
 									<Link
@@ -232,10 +236,10 @@ export function HabitDetails({
 									</Link>
 								</dt>
 								<dd className="wrap-anywhere min-w-0">
-									{notes[d] ?? (
+									{notes[d] || (
 										<span className="text-muted-foreground">No note</span>
 									)}
-									{(entries[d] ?? 0) > 1 && (
+									{isStop && (entries[d] ?? 0) > 1 && (
 										<span className="text-muted-foreground text-sm">
 											{" "}
 											({times(entries[d] ?? 0)})

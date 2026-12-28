@@ -14,34 +14,23 @@ import { cn } from "@/lib/utils";
 
 // One-offs and step backs: the same thing in two directions.
 
-/** Something that was written down. Only a step back has a note. */
-export type Entry = Win & Partial<Pick<Setback, "note">>;
+/** Something that was written down. */
+export type Entry = Win | Setback;
 
 /** What changes an entry, by which way it went. */
 function useLog() {
 	const t = useTrack();
-	const withNote = <E extends Partial<Pick<Setback, "note">>>(entry: E) => ({
-		...entry,
-		note: entry.note ?? null,
-	});
 	return (back: boolean) =>
 		back
 			? {
-					add: (e: Omit<Entry, "loggedAt">) => t.addSetback.mutate(withNote(e)),
-					update: (e: Pick<Entry, "id" | "areaId" | "text" | "note">) =>
-						t.updateSetback.mutate(withNote(e)),
+					add: t.addSetback.mutate,
+					update: t.updateSetback.mutate,
 					tick: t.tickSetback.mutate,
 					remove: t.removeSetback.mutate,
 				}
 			: {
-					add: ({ id, areaId, day, text }: Omit<Entry, "loggedAt">) =>
-						t.addWin.mutate({ id, areaId, day, text }),
-					update: ({
-						id,
-						areaId,
-						text,
-					}: Pick<Entry, "id" | "areaId" | "text">) =>
-						t.updateWin.mutate({ id, areaId, text }),
+					add: t.addWin.mutate,
+					update: t.updateWin.mutate,
 					tick: t.tickWin.mutate,
 					remove: t.removeWin.mutate,
 				};
@@ -202,19 +191,17 @@ export function LogForm({
 					/>
 				</fieldset>
 			)}
-			{back && (
-				<div className="grid gap-1.5">
-					<label htmlFor="log-note">What set it off?</label>
-					<Input
-						id="log-note"
-						value={note}
-						onChange={(event) => setNote(event.target.value)}
-						placeholder="Optional"
-						maxLength={200}
-						autoComplete="off"
-					/>
-				</div>
-			)}
+			<div className="grid gap-1.5">
+				<label htmlFor="log-note">{back ? "What set it off?" : "Note"}</label>
+				<Input
+					id="log-note"
+					value={note}
+					onChange={(event) => setNote(event.target.value)}
+					placeholder="Optional"
+					maxLength={200}
+					autoComplete="off"
+				/>
+			</div>
 			{areas.length > 0 && (
 				<Cards
 					legend="Area"

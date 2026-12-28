@@ -80,6 +80,7 @@ export async function tracked(db: Db, userId: string) {
 				areaId: s.win.areaId,
 				day: s.win.day,
 				text: s.win.text,
+				note: s.win.note,
 				/** When it was written down, which can be days later. */
 				loggedAt: s.win.createdAt,
 				untickedAt: s.win.untickedAt,

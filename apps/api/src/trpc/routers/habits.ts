@@ -159,7 +159,7 @@ export const habitsRouter = router({
 				});
 		}),
 
-	/** What set off a slip. An empty note clears it. */
+	/** What set off a slip, or anything about a day it was done. An empty note clears it. */
 	note: protectedProcedure
 		.input(
 			z.object({

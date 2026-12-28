@@ -90,7 +90,7 @@ export const habitEntry = pgTable(
 			.references(() => habit.id, { onDelete: "cascade" }),
 		day: date().notNull(),
 		count: integer().notNull(),
-		/** What set off a slip. */
+		/** What set off a slip, or anything about a day it was done. */
 		note: text(),
 	},
 	(t) => [
@@ -108,6 +108,7 @@ export const win = pgTable(
 		areaId: areaId(),
 		day: date().notNull(),
 		text: text().notNull(),
+		note: text(),
 		/** Unticked, but kept for a day in case it comes back. Until then it counts for nothing. */
 		untickedAt: timestamp({ withTimezone: true }),
 		createdAt: createdAt(),

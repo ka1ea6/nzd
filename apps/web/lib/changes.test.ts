@@ -116,15 +116,21 @@ test("what's unticked keeps its place, can be edited, and counts for nothing", (
 		areaId: null,
 		day: T,
 		text: id,
+		note: null,
 		loggedAt: new Date(at),
 	});
 	let data: c.Data = { ...empty, wins: [win("w1", 1), win("w2", 2)] };
 	data = twice(c.tickWin, data, { id: "w1", done: false });
-	data = twice(c.updateWin, data, { id: "w1", areaId: "a1", text: " New " });
+	data = twice(c.updateWin, data, {
+		id: "w1",
+		areaId: "a1",
+		text: " New ",
+		note: " Easy ",
+	});
 	assert.deepEqual(data.wins, [win("w2", 2)]);
 	data = twice(c.tickWin, data, { id: "w1", done: true });
 	assert.deepEqual(data.wins, [
-		{ ...win("w1", 1), areaId: "a1", text: "New" },
+		{ ...win("w1", 1), areaId: "a1", text: "New", note: "Easy" },
 		win("w2", 2),
 	]);
 	data = twice(c.tickWin, data, { id: "w2", done: false });

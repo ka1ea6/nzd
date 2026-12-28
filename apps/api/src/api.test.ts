@@ -363,6 +363,7 @@ test("a plan counts for nothing until it's done, then it's a one-off", async () 
 		areaId,
 		day: today,
 		text: "Join the gym",
+		note: null,
 	});
 	assert.ok(loggedAt && Math.abs(Date.now() - loggedAt.getTime()) < 60_000);
 	// It's kept, and opens again if the one-off goes.
@@ -549,6 +550,7 @@ test("a goal is reached a milestone at a time, and each one is a one-off", async
 	const { loggedAt: _, ...win } =
 		(await kal.tracked()).wins.find((w) => w.id === winId) ?? {};
 	assert.deepEqual(win, {
+		note: null,
 		id: winId,
 		areaId,
 		day: yesterday,
@@ -719,7 +721,12 @@ test("sharing shows one thing, to the right people, without slip notes", async (
 
 	// An area brings its own habits and one-offs, and nothing from anywhere else.
 	const areaId = (await kal.tracked()).areas[0]?.id ?? "";
-	await kal.wins.add({ areaId, day: today, text: "In the area" });
+	await kal.wins.add({
+		areaId,
+		day: today,
+		text: "In the area",
+		note: "Private",
+	});
 	await kal.setbacks.add({ areaId, day: today, text: "Hidden", note: "Why" });
 	await kal.habits.add({ ...reading, name: "Inbox", areaId });
 	await kal.shares.addPerson({ what: { areaId }, username: names.eve });
@@ -733,7 +740,8 @@ test("sharing shows one thing, to the right people, without slip notes", async (
 		data.wins.map((w) => w.text),
 		["In the area"],
 	);
-	assert.ok(!JSON.stringify(data.wins).includes("loggedAt"));
+	assert.ok(!JSON.stringify(data).includes("loggedAt"));
+	assert.ok(!JSON.stringify(data).includes("Private"));
 	assert.ok(!JSON.stringify(data).includes("Hidden"));
 	await eve.shares.leave({ id: area });
 	await assert.rejects(eve.shares.view({ id: area }), no);

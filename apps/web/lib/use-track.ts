@@ -93,7 +93,7 @@ export function useTrack() {
 	const { habits, wins, setbacks, plans, goals, areas } = useTRPC();
 	return {
 		mark: useChange(habits.mark.mutationOptions(), changes.mark),
-		noteSlip: useChange(habits.note.mutationOptions(), changes.noteSlip),
+		noteHabit: useChange(habits.note.mutationOptions(), changes.noteHabit),
 		addHabit: useChange(habits.add.mutationOptions(), changes.addHabit),
 		updateHabit: useChange(
 			habits.update.mutationOptions(),

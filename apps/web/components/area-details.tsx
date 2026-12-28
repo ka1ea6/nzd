@@ -317,9 +317,14 @@ function Done({
 														// Lines up with the times in the milestones' blocks.
 														className="flex justify-between gap-3 pr-3"
 													>
-														<b className="wrap-anywhere min-w-0 font-semibold">
-															{win.text}
-														</b>
+														<span className="wrap-anywhere min-w-0">
+															<b className="font-semibold">{win.text}</b>
+															{win.note && (
+																<span className="block text-(--soft) text-sm">
+																	{win.note}
+																</span>
+															)}
+														</span>
 														{timeOf(win)}
 													</div>
 												);

@@ -70,12 +70,17 @@ export const mark: Change<In["habits"]["mark"]> = (
 	{ id, day, count },
 ) => ({
 	...data,
-	habits: edit(data.habits, id, ({ entries: { [day]: _, ...entries } }) => ({
-		entries: count > 0 ? { ...entries, [day]: count } : entries,
-	})),
+	habits: edit(
+		data.habits,
+		id,
+		({ entries: { [day]: _, ...entries }, notes }) =>
+			count > 0
+				? { entries: { ...entries, [day]: count } }
+				: { entries, notes: { ...notes, [day]: "" } },
+	),
 });
 
-export const noteSlip: Change<In["habits"]["note"]> = (
+export const noteHabit: Change<In["habits"]["note"]> = (
 	data,
 	{ id, day, note },
 ) => ({
@@ -174,7 +179,12 @@ export const addWin: Change<WithId<In["wins"]["add"]>> = (data, input) =>
 				...data,
 				wins: byDay([
 					...data.wins,
-					{ ...input, text: tidy(input.text), loggedAt: new Date() },
+					{
+						...input,
+						text: tidy(input.text),
+						note: input.note?.trim() || null,
+						loggedAt: new Date(),
+					},
 				]),
 			};
 
@@ -263,9 +273,13 @@ export const tickSetback: Change<In["setbacks"]["tick"]> = (
 
 export const updateWin: Change<In["wins"]["update"]> = (
 	data,
-	{ id, areaId, text },
+	{ id, areaId, text, note },
 ) => {
-	const change = () => ({ areaId, text: tidy(text) });
+	const change = () => ({
+		areaId,
+		text: tidy(text),
+		note: note?.trim() || null,
+	});
 	return {
 		...data,
 		wins: edit(data.wins, id, change),

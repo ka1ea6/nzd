@@ -106,6 +106,13 @@
       "when": 1798442882132,
       "tag": "0014_unticked",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1798445743312,
+      "tag": "0015_win_note",
+      "breakpoints": true
     }
   ]
 }

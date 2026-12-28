@@ -54,6 +54,7 @@ All of them live in `packages/db/src/rules.ts`, which the web app and the API sh
 - **Changing a schedule** sets `habit.since`, and streaks ignore everything before it.
 - **Step backs** (`setback`): something that set you back and isn't a habit, with a note on what set it off. One takes 1 off its day, never breaks a streak, and is never sent to anyone else, so what others see of a shared area can add up to more.
 - **Changing what was written down:** in an area's folder, tapping a one-off or a step back edits its words, note and area, and whether it was a step forward or back. Its circle unticks it: it counts for nothing then, but stays there for a day to tick again, with an X to remove it sooner. The API clears out older ones every hour. One from a plan or a milestone opens that again instead.
+- **Notes:** optional, up to 200 characters. A habit gets one per day from the small pencil by its name once it's ticked, and its page lists them. Unticking takes the note with it, with an Undo. A one-off gets one by tapping its words. For slips and step backs, the note is what set it off.
 - **Removing a habit** asks what happens to its history. Stopping only archives it, so past days keep it and it can come back. Deleting takes everything logged for it too, which can turn past days into zeros, and leaves any challenge it was for.
 
 Days are plain dates in the person's own timezone, which the browser keeps in a `tz` cookie.
@@ -63,7 +64,7 @@ Days are plain dates in the person's own timezone, which the browser keeps in a 
 An area or a habit can be shared with people by username, and with anyone who has its link (`apps/api/src/trpc/routers/shares.ts`). Both open the same read-only page, `/s/<id>`.
 
 - An area brings its habits, streaks and one-offs. A habit brings only itself.
-- Plans, their steps, goals, step backs and notes on what set off a slip are never sent to anyone else. A milestone that was reached is a one-off, so it comes with its area. What time a one-off was logged stays private too.
+- Plans, their steps, goals, step backs and notes on habits, slips and one-offs are never sent to anyone else. A milestone that was reached is a one-off, so it comes with its area. What time a one-off was logged stays private too.
 - Turning a link off kills it for good; turning it on again makes a new one.
 - What someone isn't allowed to see answers "not found", the same as if it didn't exist.
 
@@ -74,7 +75,7 @@ Something to do or avoid together for 1 to 366 days, either invite only or open 
 - Whoever starts one is in it from the start.
 - Joining, or starting one, makes a habit in the person's own tracker, or uses one they already have. Their score is worked out from what they log there, so nothing is ticked twice. Until it ends they can link it to another habit that fits, from Details on its page, and the score becomes that one’s.
 - The score is days that count: a day that hit the target, up to N days a week, or a clean day once it's over. Weeks run from the challenge's first day. Equal scores share a place.
-- Others see usernames and which days counted, never the amounts, the notes on slips or anything outside the dates.
+- Others see usernames and which days counted, never the amounts, the notes on habits or anything outside the dates.
 - Whoever's in it can add notes with up to 4 pictures while it runs, for everyone who can see the challenge. That's anyone at all when it's open. They go when the person leaves, and whoever made the challenge can take any of them down.
 - Pictures (`apps/api/src/pictures.ts`) upload as soon as they're picked. The browser first redraws each one as a JPEG of at most 2 MB, which also drops where it was taken. `/api/pictures/<id>` checks who's asking.
 - With the four `R2_` variables set, pictures go to a private Cloudflare R2 bucket and the API sends them back. Without them they go to `apps/api/uploads`, a volume on the VPS. Ones already there keep being served from it. A picture that was never shared, or whose note is gone, is deleted after a day.

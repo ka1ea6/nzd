@@ -5,12 +5,12 @@ type Outputs = inferRouterOutputs<AppRouter>;
 /** A one-off, with the time it was logged. */
 export type Win = Outputs["tracked"]["wins"][number];
 export type Setback = Outputs["tracked"]["setbacks"][number];
-/** What's been done. Someone else's never comes with plans, goals, times or setbacks. */
+/** What's been done. Someone else's never comes with plans, goals, times, notes or setbacks. */
 export type Tracked = Omit<
 	Outputs["tracked"],
 	"plans" | "goals" | "wins" | "setbacks" | "unticked"
 > & {
-	wins: Omit<Win, "loggedAt">[];
+	wins: Omit<Win, "loggedAt" | "note">[];
 	setbacks?: Setback[];
 };
 export type Plan = Outputs["tracked"]["plans"][number];

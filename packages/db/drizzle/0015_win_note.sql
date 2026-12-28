@@ -1,0 +1,1 @@
+ALTER TABLE "win" ADD COLUMN "note" text;
