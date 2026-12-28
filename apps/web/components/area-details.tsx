@@ -23,6 +23,7 @@ import { Goals, partOf } from "@/components/goals";
 import { AreaPlot, plotTint, slotsOf } from "@/components/graphs";
 import { HabitForm } from "@/components/habit-form";
 import { HabitRecord } from "@/components/habit-record";
+import { Details } from "@/components/habit-row";
 import { notFrom, PlanCard, wasDoneOn } from "@/components/plan-card";
 import { Plans } from "@/components/plans";
 import { Sheet } from "@/components/reveal";
@@ -36,10 +37,21 @@ import {
 	describeProgress,
 	isCounted,
 } from "@/lib/describe";
-import { dayAndYear, dayHref, plural, timeIn } from "@/lib/format";
-import type { Area, Goal, Plan, Tracked, Win } from "@/lib/types";
+import { dayAndYear, dayHref, duration, plural, timeIn } from "@/lib/format";
+import type { Area, Goal, Habit, Plan, Tracked, Win } from "@/lib/types";
 import { useLocalDay } from "@/lib/use-local-day";
 import { useTracked } from "@/lib/use-track";
+
+/** How long it all took, on the days they said. */
+const timeSpent = (
+	days: ReturnType<typeof doneByWeek<Habit, Win>>[number]["days"],
+) =>
+	days
+		.flatMap(({ day, habits, wins }) => [
+			...habits.map((h) => h.minutes[day] ?? 0),
+			...wins.map((w) => w.minutes ?? 0),
+		])
+		.reduce((a, b) => a + b, 0);
 
 /** How an area is going, what's ahead in it, and everything done so far. */
 export function AreaDetails({
@@ -79,6 +91,11 @@ export function AreaDetails({
 	const slots = slotsOf("3 months", today, dates);
 	const from = slots[0]?.from ?? today;
 	const habits = data.habits.filter((h) => !h.archived && h.areaId === id);
+	const spent = timeSpent(
+		doneByWeek(data, id)
+			.flatMap((w) => w.days)
+			.filter(({ day }) => day >= from),
+	);
 
 	return (
 		<>
@@ -107,6 +124,14 @@ export function AreaDetails({
 						today={today}
 						graph="bars"
 						when=" in the last 12 weeks"
+						more={
+							spent > 0 && (
+								<>
+									. <b className="whitespace-nowrap">{duration(spent)}</b> in
+									all
+								</>
+							)
+						}
 					/>
 				</fieldset>
 				{area && (
@@ -267,6 +292,7 @@ function Done({
 						<h3 className="font-semibold text-base">{weekName(week)}</h3>
 						<span className="text-muted-foreground text-sm">
 							{plural(sumSteps(steps, week, addDays(week, 6)).forward, "step")}
+							{timeSpent(days) > 0 && `, ${duration(timeSpent(days))}`}
 						</span>
 					</div>
 					<ul>
@@ -319,9 +345,12 @@ function Done({
 													>
 														<span className="wrap-anywhere min-w-0">
 															<b className="font-semibold">{win.text}</b>
-															{win.note && (
-																<span className="block text-(--soft) text-sm">
-																	{win.note}
+															{(win.note || win.minutes) && (
+																<span className="block whitespace-pre-line text-(--soft) text-sm">
+																	<Details
+																		minutes={win.minutes}
+																		note={win.note}
+																	/>
 																</span>
 															)}
 														</span>
@@ -350,11 +379,12 @@ function Done({
 										{habits.length > 0 && (
 											<span className="wrap-anywhere text-muted-foreground">
 												{habits
-													.map((h) =>
-														isCounted(h)
-															? `${h.name} ${h.entries[day]} of ${h.target}`
-															: h.name,
-													)
+													.map((h) => {
+														const took = h.minutes[day];
+														return isCounted(h)
+															? `${h.name} ${h.entries[day]} of ${h.target}${took ? ` in ${duration(took)}` : ""}`
+															: `${h.name}${took ? ` ${duration(took)}` : ""}`;
+													})
 													.join(", ")}
 											</span>
 										)}

@@ -53,8 +53,9 @@ All of them live in `packages/db/src/rules.ts`, which the web app and the API sh
 - **An area's page** (`/app/area/<id>`, or `none` for Everything else): its streak and last 12 weeks, goals, plans, habits, and everything done in it, week by week. A one-off, or a finished plan, shows the time it was logged, unless it was filled in on a later day.
 - **Changing a schedule** sets `habit.since`, and streaks ignore everything before it.
 - **Step backs** (`setback`): something that set you back and isn't a habit, with a note on what set it off. One takes 1 off its day, never breaks a streak, and is never sent to anyone else, so what others see of a shared area can add up to more.
-- **Changing what was written down:** in an area's folder, tapping a one-off or a step back edits its words, note and area, and whether it was a step forward or back. Its circle unticks it: it counts for nothing then, but stays there for a day to tick again, with an X to remove it sooner. The API clears out older ones every hour. One from a plan or a milestone opens that again instead.
-- **Notes:** optional, up to 200 characters. A habit gets one per day from the small pencil by its name once it's ticked, and its page lists them. Unticking takes the note with it, with an Undo. A one-off gets one by tapping its words. For slips and step backs, the note is what set it off.
+- **Changing what was written down:** in an area's folder, tapping a one-off or a step back edits its words, how long it took, its note and area, and whether it was a step forward or back. Its circle unticks it: it counts for nothing then, but stays there for a day to tick again, with an X to remove it sooner. The API clears out older ones every hour. One from a plan or a milestone opens that again instead.
+- **Notes:** optional, up to 500 characters, on as many lines as they like. A habit gets one per day from the small pencil by its name once it's ticked, and its page lists them. Unticking takes the note and the time with it, with an Undo. A one-off gets one by tapping its words. For slips and step backs, the note is what set it off.
+- **How long it took:** optional, in the same form as the note, up to a day. The bar goes to 3 hours in steps of 5 minutes, and stretches to 6, 12 and then 24 when it's let go of at the end. Any length can be typed too. A habit has one length per day, however often it's counted; slips, plans and milestones have none. It never changes steps or streaks. An area's page adds up its habits and one-offs, without the step backs, and a habit's page adds up its own.
 - **Removing a habit** asks what happens to its history. Stopping only archives it, so past days keep it and it can come back. Deleting takes everything logged for it too, which can turn past days into zeros, and leaves any challenge it was for.
 
 Days are plain dates in the person's own timezone, which the browser keeps in a `tz` cookie.
@@ -64,7 +65,7 @@ Days are plain dates in the person's own timezone, which the browser keeps in a 
 An area or a habit can be shared with people by username, and with anyone who has its link (`apps/api/src/trpc/routers/shares.ts`). Both open the same read-only page, `/s/<id>`.
 
 - An area brings its habits, streaks and one-offs. A habit brings only itself.
-- Plans, their steps, goals, step backs and notes on habits, slips and one-offs are never sent to anyone else. A milestone that was reached is a one-off, so it comes with its area. What time a one-off was logged stays private too.
+- Plans, their steps, goals, step backs and notes on habits, slips and one-offs are never sent to anyone else. A milestone that was reached is a one-off, so it comes with its area. What time a one-off was logged, and how long anything took, stay private too.
 - Turning a link off kills it for good; turning it on again makes a new one.
 - What someone isn't allowed to see answers "not found", the same as if it didn't exist.
 

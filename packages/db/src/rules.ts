@@ -43,6 +43,8 @@ export const MAX_TARGET: Record<Period, number> = {
 export const MAX_COUNT = 99;
 /** The most steps a habit can be worth. */
 export const MAX_WEIGHT = 5;
+/** The longest something can take: a day. */
+export const MAX_MINUTES = 24 * 60;
 /** The longest a challenge can run, in days. */
 export const MAX_DURATION = 366;
 export const FIRST_DAY: Day = "2000-01-01";

@@ -221,8 +221,8 @@ export const sharesRouter = router({
 				.filter((h) =>
 					share.habitId ? h.id === share.habitId : h.areaId === share.areaId,
 				)
-				// Notes are private, always.
-				.map((h) => ({ ...h, notes: {} }));
+				// Notes and how long it took are private, always.
+				.map((h) => ({ ...h, notes: {}, minutes: {} }));
 			const areaId = share.areaId ?? habits[0]?.areaId;
 			const area = all.areas.find((a) => a.id === areaId);
 			return {
@@ -240,8 +240,8 @@ export const sharesRouter = router({
 					wins: share.areaId
 						? all.wins
 								.filter((w) => w.areaId === share.areaId)
-								// Notes, and what time someone does things, are their own business.
-								.map(({ loggedAt: _, note: __, ...w }) => w)
+								// Notes, how long it took and what time it was are their own business.
+								.map(({ loggedAt: _, note: __, minutes: ___, ...w }) => w)
 						: [],
 				},
 			};

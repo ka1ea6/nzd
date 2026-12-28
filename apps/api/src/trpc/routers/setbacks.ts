@@ -5,6 +5,7 @@ import { protectedProcedure, router } from "../init.ts";
 import {
 	assertOwnArea,
 	line,
+	minutes,
 	newId,
 	note,
 	notFound,
@@ -20,6 +21,7 @@ export const setbacksRouter = router({
 				day: pastDay,
 				text: line(200),
 				note,
+				minutes,
 			}),
 		)
 		.mutation(async ({ ctx, input }) => {
@@ -38,6 +40,7 @@ export const setbacksRouter = router({
 				areaId: z.uuid().nullable(),
 				text: line(200),
 				note,
+				minutes,
 			}),
 		)
 		.mutation(async ({ ctx, input: { id, ...fields } }) => {

@@ -59,6 +59,7 @@ export async function tracked(db: Db, userId: string) {
 				day: s.habitEntry.day,
 				count: s.habitEntry.count,
 				note: s.habitEntry.note,
+				minutes: s.habitEntry.minutes,
 			})
 			.from(s.habitEntry)
 			.innerJoin(s.habit, eq(s.habit.id, s.habitEntry.habitId))
@@ -81,6 +82,7 @@ export async function tracked(db: Db, userId: string) {
 				day: s.win.day,
 				text: s.win.text,
 				note: s.win.note,
+				minutes: s.win.minutes,
 				/** When it was written down, which can be days later. */
 				loggedAt: s.win.createdAt,
 				untickedAt: s.win.untickedAt,
@@ -95,6 +97,7 @@ export async function tracked(db: Db, userId: string) {
 				day: s.setback.day,
 				text: s.setback.text,
 				note: s.setback.note,
+				minutes: s.setback.minutes,
 				loggedAt: s.setback.createdAt,
 				untickedAt: s.setback.untickedAt,
 			})
@@ -157,14 +160,18 @@ export async function tracked(db: Db, userId: string) {
 			.where(eq(s.goal.userId, userId))
 			.orderBy(asc(s.milestone.position)),
 	]);
-	const byHabit = new Map<
-		string,
-		{ entries: Entries; notes: Record<Day, string> }
-	>();
-	for (const { habitId, day, count, note } of entries) {
-		const days = byHabit.get(habitId) ?? { entries: {}, notes: {} };
+	const nothing = () => ({
+		entries: {} as Entries,
+		notes: {} as Record<Day, string>,
+		/** How long it took, on the days they said. */
+		minutes: {} as Record<Day, number>,
+	});
+	const byHabit = new Map<string, ReturnType<typeof nothing>>();
+	for (const { habitId, day, count, note, minutes } of entries) {
+		const days = byHabit.get(habitId) ?? nothing();
 		days.entries[day] = count;
 		if (note) days.notes[day] = note;
+		if (minutes) days.minutes[day] = minutes;
 		byHabit.set(habitId, days);
 	}
 	const [ticked, untickedWins] = split(wins);
@@ -174,7 +181,7 @@ export async function tracked(db: Db, userId: string) {
 		habits: habits.map(({ userId: _, archivedAt, ...h }) => ({
 			...h,
 			archived: archivedAt !== null,
-			...(byHabit.get(h.id) ?? { entries: {}, notes: {} }),
+			...(byHabit.get(h.id) ?? nothing()),
 			pauses: pauses.filter((p) => p.habitId === h.id),
 		})),
 		wins: ticked,

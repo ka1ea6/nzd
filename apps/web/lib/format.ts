@@ -3,6 +3,7 @@ import {
 	type Day,
 	ethiopianMonth,
 	FIRST_DAY,
+	MAX_MINUTES,
 	type Period,
 	periodEnd,
 	toEthiopian,
@@ -121,6 +122,30 @@ export const dayAndYear = (day: Day, today: Day, dates: Dates) =>
 /** "14:05". Takes the timezone, so the server and the browser write the same. */
 export const timeIn = (timeZone: string, at: Date) =>
 	new Intl.DateTimeFormat("en-GB", { timeZone, timeStyle: "short" }).format(at);
+
+/** "45m", "1h 20m", "2h" */
+export const duration = (minutes: number) =>
+	[
+		minutes >= 60 && `${Math.floor(minutes / 60)}h`,
+		minutes % 60 && `${minutes % 60}m`,
+	]
+		.filter(Boolean)
+		.join(" ");
+
+/** What someone typed as a length of time: "45", "1h 20m", "1.5h". Null if it makes no sense. */
+export function toMinutes(text: string) {
+	const [, hours, minutes] =
+		text
+			.toLowerCase()
+			.match(
+				/^\s*(?:(\d+(?:[.,]\d+)?)\s*h[a-z]*)?\s*(?:(\d+)\s*(?:m[a-z]*)?)?\s*$/,
+			) ?? [];
+	if (!hours && !minutes) return text.trim() ? null : 0;
+	const total =
+		Math.round(Number(hours?.replace(",", ".") ?? 0) * 60) +
+		Number(minutes ?? 0);
+	return total <= MAX_MINUTES ? total : null;
+}
 
 /** An area's own page. Null is what's outside any area. */
 export const areaHref = (areaId: string | null) =>

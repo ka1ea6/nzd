@@ -23,7 +23,7 @@ import { DayAndWeek } from "@/components/calendar";
 import { MyChallenges } from "@/components/challenges";
 import { NextMilestoneRow } from "@/components/goals";
 import { HabitForm } from "@/components/habit-form";
-import { HabitRow } from "@/components/habit-row";
+import { HabitDayForm, HabitRow } from "@/components/habit-row";
 import { type Entry, LogForm, LogRow, withUnticked } from "@/components/log";
 import { isForNow, notFrom, PlanRow, wasDoneOn } from "@/components/plan-card";
 import { Plans, plannedOn } from "@/components/plans";
@@ -43,6 +43,7 @@ import { useTracked } from "@/lib/use-track";
 type Panel =
 	| { form: "habit"; areaId: string | null }
 	| { form: "area" | "setback" }
+	| { form: "details"; habit: Habit }
 	| { form: "edit"; entry: Entry; done: boolean; back: boolean };
 
 const TITLES = {
@@ -180,7 +181,14 @@ export function Tracker({
 		const rows = (kind: Kind) =>
 			inside
 				.filter((h) => h.kind === kind)
-				.map((habit) => <HabitRow key={habit.id} habit={habit} day={day} />);
+				.map((habit) => (
+					<HabitRow
+						key={habit.id}
+						habit={habit}
+						day={day}
+						onEdit={() => show({ form: "details", habit })}
+					/>
+				));
 		const asHabit = area && areaAsHabit(data, area.id);
 		return (
 			<Collapsible.Root
@@ -381,13 +389,28 @@ export function Tracker({
 			<Sheet
 				open={open}
 				onOpenChange={setOpen}
-				title={panel ? TITLES[panel.form] : ""}
+				title={
+					panel?.form === "details"
+						? panel.habit.name
+						: panel
+							? TITLES[panel.form]
+							: ""
+				}
 			>
 				{panel?.form === "habit" && (
 					<HabitForm
 						areaId={panel.areaId}
 						areas={data.areas}
 						today={today}
+						onDone={close}
+					/>
+				)}
+				{panel?.form === "details" && (
+					<HabitDayForm
+						key={panel.habit.id}
+						habit={panel.habit}
+						area={data.areas.find((a) => a.id === panel.habit.areaId)}
+						day={day}
 						onDone={close}
 					/>
 				)}

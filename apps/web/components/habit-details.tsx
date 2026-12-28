@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { Back } from "@/components/back";
 import { Year } from "@/components/calendar";
 import { HabitForm } from "@/components/habit-form";
+import { Details } from "@/components/habit-row";
 import { PauseForm } from "@/components/pause-form";
 import { RemoveHabit } from "@/components/remove-habit";
 import { Sheet } from "@/components/reveal";
@@ -27,7 +28,7 @@ import {
 	isCounted,
 	times,
 } from "@/lib/describe";
-import { areaHref, type Dates, plural, signed } from "@/lib/format";
+import { areaHref, type Dates, duration, plural, signed } from "@/lib/format";
 import { useLocalDay } from "@/lib/use-local-day";
 import { useTrack, useTracked } from "@/lib/use-track";
 
@@ -72,7 +73,8 @@ export function HabitDetails({
 		if (isGone) router.replace("/app");
 	}, [isGone, router]);
 	if (!habit) return null;
-	const { kind, target, period, weight, entries, notes, pauses } = habit;
+	const { kind, target, period, weight, entries, notes, minutes, pauses } =
+		habit;
 	const isStop = kind === "stop";
 	const area = data.areas.find((a) => a.id === habit.areaId);
 	const hex = areaHex(area);
@@ -92,6 +94,10 @@ export function HabitDetails({
 		addDays(today, -59),
 		addDays(today, -30),
 	);
+
+	// How long it took, on the days they said.
+	const spent = countBetween(minutes, start, today);
+	const lately = countBetween(minutes, monthAgo, today);
 
 	return (
 		<>
@@ -122,6 +128,15 @@ export function HabitDetails({
 					{paused && ` ${paused}.`}
 					{left && ` ${left.text}.`}
 				</p>
+				{spent > 0 && (
+					<p className="text-lg">
+						<b>{duration(spent)}</b> in all
+						{lately > 0 &&
+							lately < spent &&
+							`, ${duration(lately)} in the last 30 days`}
+						.
+					</p>
+				)}
 				{isStop && (
 					<p className="text-lg">
 						{target === 0
@@ -235,8 +250,10 @@ export function HabitDetails({
 										{dates.year(d) !== dates.year(today) && ` ${dates.year(d)}`}
 									</Link>
 								</dt>
-								<dd className="wrap-anywhere min-w-0">
-									{notes[d] || (
+								<dd className="wrap-anywhere min-w-0 whitespace-pre-line">
+									{notes[d] ? (
+										<Details minutes={minutes[d]} note={notes[d]} />
+									) : (
 										<span className="text-muted-foreground">No note</span>
 									)}
 									{isStop && (entries[d] ?? 0) > 1 && (

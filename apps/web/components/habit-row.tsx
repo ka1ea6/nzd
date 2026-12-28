@@ -2,10 +2,13 @@ import { type Day, habitStreak, isSafe, MAX_COUNT } from "@nzd/db/rules";
 import { CheckIcon, MinusIcon, PencilIcon, PlusIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { HowLong, textareaClass } from "@/components/fields";
 import { Flame } from "@/components/streak";
 import { Button } from "@/components/ui/button";
+import { areaHex } from "@/lib/colors";
 import { describeStreak, isCounted } from "@/lib/describe";
-import type { Habit } from "@/lib/types";
+import { duration } from "@/lib/format";
+import type { Area, Habit } from "@/lib/types";
 import { useTrack } from "@/lib/use-track";
 import { cn } from "@/lib/utils";
 
@@ -31,21 +34,23 @@ export const Circle = ({
 	</span>
 );
 
-/** Logs a habit so many times on a day. At none its note goes too, so there's a way back. */
+/** Logs a habit so many times on a day. At none its details go too, so there's a way back. */
 function useMark(habit: Habit, day: Day) {
 	const { mark, noteHabit } = useTrack();
 	const { id, name } = habit;
 	return (next: number, onSuccess?: () => void) => {
 		const count = habit.entries[day] ?? 0;
-		const note = habit.notes[day];
+		const note = habit.notes[day] ?? "";
+		const minutes = habit.minutes[day] ?? 0;
 		mark.mutate({ id, day, count: next }, { onSuccess });
-		if (!next && note)
-			toast(`Removed the note on ${name} too`, {
+		const lost = [note && "note", minutes && "time"].filter(Boolean);
+		if (!next && lost.length)
+			toast(`Removed the ${lost.join(" and ")} on ${name} too`, {
 				action: {
 					label: "Undo",
 					onClick: () => {
 						mark.mutate({ id, day, count });
-						noteHabit.mutate({ id, day, note });
+						noteHabit.mutate({ id, day, note, minutes });
 					},
 				},
 			});
@@ -140,20 +145,49 @@ export const HabitFlame = ({ habit, day }: { habit: Habit; day: Day }) => (
 	/>
 );
 
-/** A habit in its area's folder. Once there's something logged, a note can go with it. */
-export function HabitRow({ habit, day }: { habit: Habit; day: Day }) {
+/** What was said about something that was done: how long it took, then a note. */
+export const Details = ({
+	minutes,
+	note,
+}: {
+	minutes?: number | null;
+	note?: string | null;
+}) => (
+	<>
+		{!!minutes && (
+			<b className="font-semibold text-foreground">{duration(minutes)}</b>
+		)}
+		{!!minutes && note && " · "}
+		{note}
+	</>
+);
+
+/**
+ * A habit in its area's folder. Once it's done, how long it took and a note can go with it. A slip
+ * has room for what set it off right there.
+ */
+export function HabitRow({
+	habit,
+	day,
+	onEdit,
+}: {
+	habit: Habit;
+	day: Day;
+	/** Opens the form for the details. */
+	onEdit: () => void;
+}) {
 	const mark = useMark(habit, day);
-	const [isNoting, setNoting] = useState(false);
 	const { name } = habit;
 	const count = habit.entries[day] ?? 0;
+	const minutes = habit.minutes[day];
+	const note = habit.notes[day];
 	const isStop = habit.kind === "stop";
-	const hasField =
-		count > 0 && (isStop || isNoting || Boolean(habit.notes[day]));
+	const hasMore = count > 0 && (isStop || !!minutes || !!note);
 	// A plain tick can be tapped anywhere on the line.
 	const isPlain = !isStop && !isCounted(habit);
 	return (
 		<li className={cn(rowClass, "relative")}>
-			<div className={cn("min-w-0 flex-1", hasField && "pt-3 pb-1.5")}>
+			<div className={cn("min-w-0 flex-1", hasMore && "pt-3 pb-1.5")}>
 				{isPlain ? (
 					<button
 						type="button"
@@ -166,27 +200,32 @@ export function HabitRow({ habit, day }: { habit: Habit; day: Day }) {
 				) : (
 					<span className="wrap-anywhere">{name}</span>
 				)}
-				{count > 0 && !hasField && (
+				{count > 0 && !hasMore && (
 					<button
 						type="button"
-						aria-label={`Add a note to ${name}`}
-						onClick={() => setNoting(true)}
+						aria-haspopup="dialog"
+						aria-label={`Add how long or a note to ${name}`}
+						onClick={onEdit}
 						// Small, but it can be tapped as easily as the rest.
 						className="relative z-1 ml-2 inline-grid size-5 place-items-center align-[-0.2em] text-(--soft) before:absolute before:-inset-3"
 					>
 						<PencilIcon className="size-3.5" />
 					</button>
 				)}
-				{hasField && (
-					<NoteField
-						key={day}
-						habit={habit}
-						day={day}
-						autoFocus={isNoting}
-						onFocus={() => setNoting(true)}
-						onLeave={() => setNoting(false)}
-					/>
-				)}
+				{hasMore &&
+					(isStop ? (
+						<NoteField key={day} habit={habit} day={day} />
+					) : (
+						<button
+							type="button"
+							aria-haspopup="dialog"
+							onClick={onEdit}
+							className="wrap-anywhere relative z-1 block min-h-8 w-full whitespace-pre-line py-1 text-left text-(--soft) text-base leading-normal"
+						>
+							<span className="sr-only">Edit the details of {name}: </span>
+							<Details minutes={minutes} note={note} />
+						</button>
+					))}
 			</div>
 			<HabitFlame habit={habit} day={day} />
 			{isPlain ? (
@@ -198,53 +237,71 @@ export function HabitRow({ habit, day }: { habit: Habit; day: Day }) {
 	);
 }
 
-/**
- * What set off a slip, or anything about a day it was done, if they want to say. Saves itself
- * shortly after they stop typing.
- */
-function NoteField({
+/** How long a habit took on a day, and a note on it. */
+export function HabitDayForm({
 	habit,
+	area,
 	day,
-	autoFocus,
-	onFocus,
-	onLeave,
+	onDone,
 }: {
 	habit: Habit;
+	area?: Area;
 	day: Day;
-	autoFocus: boolean;
-	onFocus: () => void;
-	/** It was left empty. */
-	onLeave: () => void;
+	onDone: () => void;
 }) {
+	const { noteHabit } = useTrack();
+	const [minutes, setMinutes] = useState(habit.minutes[day] ?? 0);
+	const [note, setNote] = useState(habit.notes[day] ?? "");
+	return (
+		<form
+			className="grid gap-5"
+			onSubmit={(event) => {
+				event.preventDefault();
+				noteHabit.mutate({ id: habit.id, day, note, minutes });
+				onDone();
+			}}
+		>
+			<HowLong value={minutes} onChange={setMinutes} hex={areaHex(area)} />
+			<div className="grid gap-1.5">
+				<label htmlFor="habit-note">Note</label>
+				<textarea
+					id="habit-note"
+					value={note}
+					onChange={(event) => setNote(event.target.value)}
+					placeholder="Optional"
+					rows={3}
+					maxLength={500}
+					className={textareaClass}
+				/>
+			</div>
+			<Button type="submit">Save</Button>
+		</form>
+	);
+}
+
+/** What set off a slip, if they want to say. Saves itself shortly after they stop typing. */
+function NoteField({ habit, day }: { habit: Habit; day: Day }) {
 	const { mutate } = useTrack().noteHabit;
 	const { id, name } = habit;
 	const saved = habit.notes[day] ?? "";
 	const [note, setNote] = useState(saved);
 	const changed = note.trim() !== saved;
-	const label = habit.kind === "stop" ? "What set it off?" : "Add a note";
 	useEffect(() => {
 		if (!changed) return;
 		const timer = setTimeout(() => mutate({ id, day, note }), 700);
 		return () => clearTimeout(timer);
 	}, [changed, note, id, day, mutate]);
 	return (
-		<input
+		<textarea
 			value={note}
 			onChange={(event) => setNote(event.target.value)}
-			// biome-ignore lint/a11y/noAutofocus: only once they asked for it.
-			autoFocus={autoFocus}
-			onFocus={onFocus}
-			onBlur={() => {
-				// Leaving, for another page or a closed folder, can't wait for the timer.
-				if (changed) mutate({ id, day, note });
-				if (!note.trim()) onLeave();
-			}}
-			onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
-			aria-label={`${label} ${name}`}
-			placeholder={label}
-			maxLength={200}
-			autoComplete="off"
-			className="relative z-1 block h-8 w-full bg-transparent text-base text-(--soft) outline-none placeholder:text-(--soft)"
+			// Leaving, for another page or a closed folder, can't wait for the timer.
+			onBlur={() => changed && mutate({ id, day, note })}
+			aria-label={`What set it off? ${name}`}
+			placeholder="What set it off?"
+			rows={2} // where it can't grow with what's typed
+			maxLength={500}
+			className="field-sizing-content relative z-1 block min-h-8 w-full resize-none bg-transparent py-1 text-base text-(--soft) outline-none placeholder:text-(--soft)"
 		/>
 	);
 }

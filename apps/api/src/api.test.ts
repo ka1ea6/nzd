@@ -167,6 +167,32 @@ test("several a day are counted, and a slip can carry a note", async () => {
 	assert.deepEqual((await habit(kal, "Smoking")).notes, {});
 });
 
+test("how long it took is optional, and stays until it's changed", async () => {
+	const { id } = await habit(kal, "Read");
+	const took = async () => (await habit(kal, "Read")).minutes;
+	await kal.habits.mark({ id, day: today, count: 1 });
+	assert.deepEqual(await took(), {});
+	await kal.habits.note({ id, day: today, note: "", minutes: 45 });
+	await kal.habits.note({ id, day: today, note: "Only this" });
+	assert.deepEqual(await took(), { [today]: 45 });
+	await assert.rejects(
+		kal.habits.note({ id, day: today, note: "", minutes: 1441 }),
+		{ code: "BAD_REQUEST" },
+	);
+	await kal.habits.note({ id, day: today, note: "", minutes: 0 });
+	assert.deepEqual(await took(), {});
+
+	const win = { id: randomUUID(), areaId: null, text: "Ran" };
+	await kal.wins.add({ ...win, day: today, minutes: 30 });
+	const saved = async () =>
+		(await kal.tracked()).wins.find((w) => w.id === win.id)?.minutes;
+	await kal.wins.update({ ...win, text: "Ran far" });
+	assert.equal(await saved(), 30);
+	await kal.wins.update({ ...win, minutes: 0 });
+	assert.equal(await saved(), null);
+	await kal.wins.remove({ id: win.id });
+});
+
 test("pausing and resuming", async () => {
 	const { id } = await habit(kal, "Read");
 	const pauses = async () =>
@@ -247,7 +273,12 @@ test("a setback is kept with its note, and is only its owner's", async () => {
 	const [first] = (await kal.tracked()).setbacks;
 	assert.ok(first);
 	const { id, loggedAt: _, ...rest } = first;
-	assert.deepEqual(rest, { ...add, text: "Up until 3am", note: null });
+	assert.deepEqual(rest, {
+		...add,
+		text: "Up until 3am",
+		note: null,
+		minutes: null,
+	});
 	await eve.setbacks.remove({ id });
 	assert.equal((await kal.tracked()).setbacks.length, 1);
 	await kal.setbacks.remove({ id });
@@ -364,6 +395,7 @@ test("a plan counts for nothing until it's done, then it's a one-off", async () 
 		day: today,
 		text: "Join the gym",
 		note: null,
+		minutes: null,
 	});
 	assert.ok(loggedAt && Math.abs(Date.now() - loggedAt.getTime()) < 60_000);
 	// It's kept, and opens again if the one-off goes.
@@ -551,6 +583,7 @@ test("a goal is reached a milestone at a time, and each one is a one-off", async
 		(await kal.tracked()).wins.find((w) => w.id === winId) ?? {};
 	assert.deepEqual(win, {
 		note: null,
+		minutes: null,
 		id: winId,
 		areaId,
 		day: yesterday,
@@ -670,7 +703,12 @@ test("sharing shows one thing, to the right people, without slip notes", async (
 	const { id: habitId } = await habit(kal, "Smoking");
 	const what = { habitId };
 	await kal.habits.mark({ id: habitId, day: today, count: 1 });
-	await kal.habits.note({ id: habitId, day: today, note: "Secret" });
+	await kal.habits.note({
+		id: habitId,
+		day: today,
+		note: "Secret",
+		minutes: 77,
+	});
 
 	await assert.rejects(eve.shares.get(what), no);
 	await assert.rejects(eve.shares.setLink({ what, on: true }), no);
@@ -694,6 +732,7 @@ test("sharing shows one thing, to the right people, without slip notes", async (
 	assert.deepEqual(seen.data.habits[0]?.entries, { [today]: 1 });
 	assert.deepEqual([seen.data.areas, seen.data.wins], [[], []]);
 	assert.ok(!JSON.stringify(seen).includes("Secret"));
+	assert.deepEqual(seen.data.habits[0]?.minutes, {});
 	await assert.rejects(nobody.shares.view({ id }), no);
 	await assert.rejects(
 		eve.habits.mark({ id: habitId, day: today, count: 0 }),
@@ -726,6 +765,7 @@ test("sharing shows one thing, to the right people, without slip notes", async (
 		day: today,
 		text: "In the area",
 		note: "Private",
+		minutes: 77,
 	});
 	await kal.setbacks.add({ areaId, day: today, text: "Hidden", note: "Why" });
 	await kal.habits.add({ ...reading, name: "Inbox", areaId });
@@ -742,6 +782,7 @@ test("sharing shows one thing, to the right people, without slip notes", async (
 	);
 	assert.ok(!JSON.stringify(data).includes("loggedAt"));
 	assert.ok(!JSON.stringify(data).includes("Private"));
+	assert.ok(!JSON.stringify(data).includes('"minutes":77'));
 	assert.ok(!JSON.stringify(data).includes("Hidden"));
 	await eve.shares.leave({ id: area });
 	await assert.rejects(eve.shares.view({ id: area }), no);

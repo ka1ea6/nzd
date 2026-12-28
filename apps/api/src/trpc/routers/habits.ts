@@ -15,6 +15,7 @@ import {
 	anyDay,
 	assertOwnArea,
 	line,
+	minutes,
 	newId,
 	notFound,
 	pastDay,
@@ -159,20 +160,21 @@ export const habitsRouter = router({
 				});
 		}),
 
-	/** What set off a slip, or anything about a day it was done. An empty note clears it. */
+	/** A note on a day it was logged, and how long it took. An empty note clears it. */
 	note: protectedProcedure
 		.input(
 			z.object({
 				id: z.uuid(),
 				day: pastDay,
-				note: z.string().trim().max(200),
+				note: z.string().trim().max(500),
+				minutes,
 			}),
 		)
-		.mutation(async ({ ctx, input: { id, day, note } }) => {
+		.mutation(async ({ ctx, input: { id, day, note, minutes } }) => {
 			await ownHabit(ctx.db, ctx.session.user.id, id);
 			const rows = await ctx.db
 				.update(s.habitEntry)
-				.set({ note: note || null })
+				.set({ note: note || null, minutes })
 				.where(and(eq(s.habitEntry.habitId, id), eq(s.habitEntry.day, day)))
 				.returning({ day: s.habitEntry.day });
 			if (!rows.length) throw notFound();

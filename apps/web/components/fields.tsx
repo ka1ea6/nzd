@@ -2,18 +2,23 @@ import {
 	COLORS,
 	CUSTOM_COLOR,
 	type Kind,
+	MAX_MINUTES,
 	MAX_TARGET,
 	type Period,
 } from "@nzd/db/rules";
 import { CheckIcon, MinusIcon, PencilIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { HEX, paint, tint } from "@/lib/colors";
+import { duration, toMinutes } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 // The choices the forms share. Radio buttons underneath, so arrow keys work.
 
 export const selectClass =
 	"h-11 w-full min-w-0 rounded-lg bg-(--control) pr-10 pl-3 text-base";
+
+export const textareaClass =
+	"field-sizing-content min-h-24 w-full resize-none rounded-lg bg-(--control) px-3 py-2.5 placeholder:text-muted-foreground";
 
 const focus =
 	"has-focus-visible:outline-3 has-focus-visible:outline-foreground has-focus-visible:outline-offset-2";
@@ -251,5 +256,90 @@ export function ColorField({
 				</p>
 			)}
 		</fieldset>
+	);
+}
+
+/** How far the bar goes, in minutes. Once it's full, it stretches to the next one. */
+const LENGTHS = [180, 360, 720];
+const lengthFor = (minutes: number) =>
+	LENGTHS.find((length) => minutes < length) ?? MAX_MINUTES;
+
+/** How long something took: drag the bar, or type it. 0 is for not saying. */
+export function HowLong({
+	value,
+	onChange,
+	hex,
+}: {
+	value: number;
+	onChange: (minutes: number) => void;
+	/** What the bar fills up with. */
+	hex: string;
+}) {
+	/** Only while it's being typed. */
+	const [typed, setTyped] = useState<string>();
+	const [max, setMax] = useState(lengthFor(value));
+	/** Back at 0 it starts over, for whoever went too far. */
+	const stretch = (minutes: number) =>
+		setMax((now) => Math.max(minutes && now, lengthFor(minutes)));
+	const isWrong = typed !== undefined && toMinutes(typed) === null;
+	const text = value && value < 60 ? `${value} min` : duration(value);
+	return (
+		<div style={tint(hex)}>
+			<div className="flex items-baseline justify-between gap-4">
+				<label htmlFor="how-long">How long?</label>
+				<input
+					id="how-long"
+					ref={(input) =>
+						input?.setCustomValidity(
+							isWrong ? "Try 45, 1h 20m or 2h. A day at most." : "",
+						)
+					}
+					value={typed ?? text}
+					onFocus={(event) => event.target.select()}
+					onChange={(event) => {
+						setTyped(event.target.value);
+						const minutes = toMinutes(event.target.value);
+						if (minutes === null) return;
+						onChange(minutes);
+						stretch(minutes);
+					}}
+					onBlur={() => !isWrong && setTyped(undefined)}
+					placeholder="Not set"
+					inputMode="numeric"
+					autoComplete="off"
+					className="h-11 w-40 rounded-lg bg-transparent px-1.5 text-right font-bold text-3xl tracking-tight placeholder:font-normal placeholder:text-base placeholder:text-muted-foreground placeholder:tracking-normal"
+				/>
+			</div>
+			<input
+				type="range"
+				ref={(bar) => {
+					// The browser's own event, for when it's let go of: React's is for every move, and
+					// stretching under a finger would make it jump.
+					const letGo = () => bar && stretch(Number(bar.value));
+					bar?.addEventListener("change", letGo);
+					return () => bar?.removeEventListener("change", letGo);
+				}}
+				aria-label="How long it took"
+				aria-valuetext={text || "Not set"}
+				min={0}
+				max={max}
+				step={max > 360 ? 15 : 5}
+				value={value}
+				onChange={(event) => {
+					setTyped(undefined);
+					onChange(Number(event.target.value));
+				}}
+				className="bar mt-1"
+				style={{ "--at": value / max } as React.CSSProperties}
+			/>
+			<div
+				aria-hidden
+				className="mt-1.5 flex justify-between px-1.5 text-muted-foreground text-sm"
+			>
+				{[0, 1, 2, 3].map((third) => (
+					<span key={third}>{duration((max / 3) * third) || 0}</span>
+				))}
+			</div>
+		</div>
 	);
 }

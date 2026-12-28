@@ -2,8 +2,8 @@ import type { Day } from "@nzd/db/rules";
 import { CheckIcon, MinusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Cards, Pills } from "@/components/fields";
-import { Circle } from "@/components/habit-row";
+import { Cards, HowLong, Pills, textareaClass } from "@/components/fields";
+import { Circle, Details } from "@/components/habit-row";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { newId } from "@/lib/changes";
@@ -66,7 +66,7 @@ export function LogRow({
 	onEdit: () => void;
 }) {
 	const { add, tick, remove } = useLog()(back);
-	const { id, text, note } = entry;
+	const { id, text, note, minutes } = entry;
 	return (
 		<li className="flex min-h-14 items-center">
 			<button
@@ -80,8 +80,10 @@ export function LogRow({
 				)}
 			>
 				{text}
-				{note && (
-					<span className="mt-1 block text-(--soft) text-base">{note}</span>
+				{(note || minutes) && (
+					<span className="mt-1 block whitespace-pre-line text-(--soft) text-base">
+						<Details minutes={minutes} note={note} />
+					</span>
 				)}
 			</button>
 			{!done && (
@@ -143,13 +145,15 @@ export function LogForm({
 	const [back, setBack] = useState(wasBack);
 	const [text, setText] = useState(entry?.text ?? "");
 	const [note, setNote] = useState(entry?.note ?? "");
+	const [minutes, setMinutes] = useState(entry?.minutes ?? 0);
 	const [areaId, setAreaId] = useState(entry?.areaId ?? "");
+	const area = areas.find((a) => a.id === areaId);
 	return (
 		<form
 			className="grid gap-5"
 			onSubmit={(event) => {
 				event.preventDefault();
-				const fields = { areaId: areaId || null, text, note };
+				const fields = { areaId: areaId || null, text, note, minutes };
 				if (entry && back === wasBack)
 					log(back).update({ id: entry.id, ...fields });
 				else {
@@ -162,7 +166,7 @@ export function LogForm({
 				// Its folder may be closed, so say where it went.
 				if (!entry || entry.areaId !== fields.areaId)
 					toast(
-						`${entry ? "Moved" : "Added"} to ${areas.find((a) => a.id === areaId)?.name ?? "Everything else"}`,
+						`${entry ? "Moved" : "Added"} to ${area?.name ?? "Everything else"}`,
 					);
 				onDone();
 			}}
@@ -191,15 +195,17 @@ export function LogForm({
 					/>
 				</fieldset>
 			)}
+			<HowLong value={minutes} onChange={setMinutes} hex={areaHex(area)} />
 			<div className="grid gap-1.5">
 				<label htmlFor="log-note">{back ? "What set it off?" : "Note"}</label>
-				<Input
+				<textarea
 					id="log-note"
 					value={note}
 					onChange={(event) => setNote(event.target.value)}
 					placeholder="Optional"
-					maxLength={200}
-					autoComplete="off"
+					rows={3}
+					maxLength={500}
+					className={textareaClass}
 				/>
 			</div>
 			{areas.length > 0 && (

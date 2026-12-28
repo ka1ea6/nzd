@@ -436,9 +436,12 @@ export function AreaPlot({
 	today,
 	graph,
 	when = "",
+	more,
 }: AreaProps & {
 	/** After the number of steps: " in the last 12 weeks" */
 	when?: string;
+	/** What else to say after that. */
+	more?: React.ReactNode;
 }) {
 	const [picked, setPicked] = useState(slots.length - 1);
 	const name = area?.name ?? "Everything else";
@@ -468,6 +471,7 @@ export function AreaPlot({
 						(lately === earlier
 							? ", same as before that"
 							: `, ${lately > earlier ? "up" : "down"} from ${minus(earlier)}`)}
+					{more}
 				</span>
 			</p>
 			{bars.some((b) => b.up || b.back) ? (

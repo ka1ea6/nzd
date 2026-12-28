@@ -6,6 +6,7 @@ import {
 	dayIn,
 	FIRST_DAY,
 	isDay,
+	MAX_MINUTES,
 } from "@nzd/db/rules";
 import { TRPCError } from "@trpc/server";
 import { and, eq } from "drizzle-orm";
@@ -42,9 +43,18 @@ export const anyDay = z
 export const note = z
 	.string()
 	.trim()
-	.max(200)
+	.max(500)
 	.nullish()
 	.transform((text) => (text === "" ? null : text));
+
+/** How long it took. 0 for not saying; left out, it stays as it was. */
+export const minutes = z
+	.number()
+	.int()
+	.min(0)
+	.max(MAX_MINUTES)
+	.nullish()
+	.transform((n) => (n === 0 ? null : n));
 
 /** "14:05" */
 export const clock = z

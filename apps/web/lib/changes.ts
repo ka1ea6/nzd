@@ -73,20 +73,27 @@ export const mark: Change<In["habits"]["mark"]> = (
 	habits: edit(
 		data.habits,
 		id,
-		({ entries: { [day]: _, ...entries }, notes }) =>
+		({ entries: { [day]: _, ...entries }, notes, minutes }) =>
 			count > 0
 				? { entries: { ...entries, [day]: count } }
-				: { entries, notes: { ...notes, [day]: "" } },
+				: {
+						entries,
+						notes: { ...notes, [day]: "" },
+						minutes: { ...minutes, [day]: 0 },
+					},
 	),
 });
 
 export const noteHabit: Change<In["habits"]["note"]> = (
 	data,
-	{ id, day, note },
+	{ id, day, note, minutes },
 ) => ({
 	...data,
-	habits: edit(data.habits, id, ({ notes: { [day]: _, ...notes } }) => ({
-		notes: note.trim() ? { ...notes, [day]: note.trim() } : notes,
+	habits: edit(data.habits, id, (h) => ({
+		notes: { ...h.notes, [day]: note.trim() },
+		// Left out, it stays as it was.
+		minutes:
+			minutes === undefined ? h.minutes : { ...h.minutes, [day]: minutes ?? 0 },
 	})),
 });
 
@@ -111,6 +118,7 @@ export const addHabit: Change<WithId<In["habits"]["add"]>> = (data, input) => {
 		createdAt: new Date(),
 		entries: {},
 		notes: {},
+		minutes: {},
 		pauses: [],
 	};
 	return { ...data, habits: [...data.habits, habit] };
@@ -183,6 +191,7 @@ export const addWin: Change<WithId<In["wins"]["add"]>> = (data, input) =>
 						...input,
 						text: tidy(input.text),
 						note: input.note?.trim() || null,
+						minutes: input.minutes || null,
 						loggedAt: new Date(),
 					},
 				]),
@@ -222,6 +231,7 @@ export const addSetback: Change<WithId<In["setbacks"]["add"]>> = (
 						...input,
 						text: tidy(input.text),
 						note: input.note?.trim() || null,
+						minutes: input.minutes || null,
 						loggedAt: new Date(),
 					},
 				]),
@@ -273,12 +283,13 @@ export const tickSetback: Change<In["setbacks"]["tick"]> = (
 
 export const updateWin: Change<In["wins"]["update"]> = (
 	data,
-	{ id, areaId, text, note },
+	{ id, areaId, text, note, minutes },
 ) => {
 	const change = () => ({
 		areaId,
 		text: tidy(text),
 		note: note?.trim() || null,
+		minutes: minutes || null,
 	});
 	return {
 		...data,
@@ -292,12 +303,13 @@ export const updateWin: Change<In["wins"]["update"]> = (
 
 export const updateSetback: Change<In["setbacks"]["update"]> = (
 	data,
-	{ id, areaId, text, note },
+	{ id, areaId, text, note, minutes },
 ) => {
 	const change = () => ({
 		areaId,
 		text: tidy(text),
 		note: note?.trim() || null,
+		minutes: minutes || null,
 	});
 	return {
 		...data,

@@ -83,7 +83,7 @@
 		outline: 3px solid var(--foreground);
 		outline-offset: 2px;
 	}
-	:is(input, select):focus-visible {
+	:is(input, select, textarea):focus-visible {
 		outline-width: 2px;
 		outline-offset: 0;
 	}
@@ -184,6 +184,45 @@
 	.folder > h2 > :focus-visible {
 		border-radius: 1rem;
 		outline-offset: -5px;
+	}
+
+	/* A slider as one thick bar, filled in the area's colour (`--c`) up to where it's at (`--at`). */
+	.bar {
+		--thumb: 1.375rem;
+		display: block;
+		width: 100%;
+		height: 3rem;
+		border-radius: 0.75rem;
+		appearance: none;
+		background: linear-gradient(var(--c), var(--c)) no-repeat var(--control);
+		/* Up to the middle of the thumb, but empty at 0 and full at the end. */
+		background-size: calc(
+				(100% - var(--thumb)) *
+				var(--at) +
+				var(--thumb) /
+				2 *
+				(min(1, var(--at) * 999) + max(0, var(--at) * 999 - 998))
+			)
+			100%;
+		cursor: grab;
+		touch-action: pan-y;
+	}
+	.bar::-webkit-slider-thumb {
+		width: var(--thumb);
+		height: 3rem;
+		appearance: none;
+		background:
+			linear-gradient(var(--foreground), var(--foreground)) center / 0.25rem
+			1.5rem no-repeat;
+	}
+	.bar::-moz-range-thumb {
+		width: var(--thumb);
+		height: 3rem;
+		border: 0;
+		border-radius: 0;
+		background:
+			linear-gradient(var(--foreground), var(--foreground)) center / 0.25rem
+			1.5rem no-repeat;
 	}
 
 	/* A day on a calendar: painted if it counted, an outline if it was missed. */
