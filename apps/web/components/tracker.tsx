@@ -353,25 +353,27 @@ export function Tracker({
 						{data.areas.map((area) => block(area.name, area))}
 						{block(data.areas.length ? "Everything else" : "What you did")}
 					</div>
+					<Button
+						variant="outline"
+						size="sm"
+						className="mt-3"
+						onClick={() => show({ form: "area" })}
+					>
+						Add an area
+					</Button>
 					{isToday && (
 						<Plans plans={data.plans} areas={data.areas} today={today} />
 					)}
 					{isToday && myChallenges}
-					<div className="mt-9 flex flex-wrap items-center gap-2.5">
-						<Link
-							href="/app/progress"
-							className={buttonVariants({ variant: "outline" })}
-						>
-							See your progress
-						</Link>
-						<Button
-							variant="outline"
-							className="sm:ml-auto"
-							onClick={() => show({ form: "area" })}
-						>
-							Add an area
-						</Button>
-					</div>
+					<Link
+						href="/app/progress"
+						className={buttonVariants({
+							variant: "outline",
+							className: "mt-9",
+						})}
+					>
+						See your progress
+					</Link>
 				</>
 			)}
 			{isNew && challenges.length > 0 && myChallenges}
