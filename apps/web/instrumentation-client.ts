@@ -11,6 +11,7 @@ if (key) {
 		defaults: "2025-11-30",
 		before_send: scrub,
 		autocapture: false, // `trackClicks` does it without the names of habits
+		external_scripts_inject_target: "head", // in the body, React finds a script it didn't put there
 		capture_performance: false, // it lists the addresses the app calls
 		enable_recording_console_log: false,
 		// Set here, so the project's own settings can't show more than this.
