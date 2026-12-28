@@ -5,6 +5,7 @@ import { z } from "zod";
 import { env } from "../../env.ts";
 import { isPushEndpoint, notify } from "../../push.ts";
 import { protectedProcedure, router } from "../init.ts";
+import { clock } from "../shared.ts";
 
 /** Postgres works out everyone's local time in one query, so it has to know the timezone. */
 async function assertTimeZone(db: Db, timeZone: string) {
@@ -44,7 +45,7 @@ export const remindersRouter = router({
 	turnOn: protectedProcedure
 		.input(
 			z.object({
-				time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Pick a time"),
+				time: clock,
 				timeZone,
 				device: z.object({
 					endpoint: z.string().max(1000).refine(isPushEndpoint, {

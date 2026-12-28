@@ -1,5 +1,6 @@
 // Runs against the database in apps/api/.env (`bun db:up && bun db:migrate`) with throwaway accounts.
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { after, before, mock, test } from "node:test";
 import { schema as s } from "@nzd/db";
 import { addDays, dayIn, MAX_PICTURE, planDay } from "@nzd/db/rules";
@@ -15,6 +16,7 @@ import { isPushEndpoint, remindZeroDays } from "./push.ts";
 import { io } from "./trpc/announce.ts";
 import { createCallerFactory } from "./trpc/init.ts";
 import { appRouter } from "./trpc/router.ts";
+import { sweepUnticked } from "./trpc/tracked.ts";
 
 const run = Date.now().toString(36);
 const names = { kal: `t_kal_${run}`, eve: `t_eve_${run}` };
@@ -208,6 +210,91 @@ test("archiving keeps history, and the same name brings it back", async () => {
 	assert.deepEqual(back.entries, { [today]: 1 });
 });
 
+test("deleting a habit takes everything logged for it", async () => {
+	await kal.habits.add({ ...reading, name: "Mistake" });
+	const { id } = await habit(kal, "Mistake");
+	await kal.habits.mark({ id, day: today, count: 1 });
+	await kal.habits.pause({ id, from: today, until: null });
+	const { id: challenge } = await kal.challenges.create({
+		name: `Mistake ${run}`,
+		about: "",
+		color: "green",
+		kind: "keep",
+		target: 1,
+		period: "day",
+		startsOn: today,
+		endsOn: today,
+		open: false,
+		habitId: id,
+		today,
+	});
+	await kal.challenges.post({ id: challenge, today, note: "x", pictures: [] });
+	await assert.rejects(eve.habits.remove({ id }), { code: "NOT_FOUND" });
+	await kal.habits.remove({ id });
+	assert.ok(!(await kal.tracked()).habits.some((h) => h.id === id));
+	assert.equal(await db.$count(s.habitEntry, eq(s.habitEntry.habitId, id)), 0);
+	const left = await kal.challenges.get({ id: challenge, today });
+	assert.deepEqual([left.habitId, left.posts], [null, []]);
+	await kal.challenges.remove({ id: challenge });
+	// The name is free again, for either type.
+	await kal.habits.add({ ...smoking, name: "Mistake" });
+	await kal.habits.remove({ id: (await habit(kal, "Mistake")).id });
+});
+
+test("a setback is kept with its note, and is only its owner's", async () => {
+	const add = { areaId: null, day: today, text: "Up  until 3am", note: " " };
+	await kal.setbacks.add(add);
+	const [first] = (await kal.tracked()).setbacks;
+	assert.ok(first);
+	const { id, loggedAt: _, ...rest } = first;
+	assert.deepEqual(rest, { ...add, text: "Up until 3am", note: null });
+	await eve.setbacks.remove({ id });
+	assert.equal((await kal.tracked()).setbacks.length, 1);
+	await kal.setbacks.remove({ id });
+	assert.equal((await kal.tracked()).setbacks.length, 0);
+	await assert.rejects(kal.setbacks.add({ ...add, text: " " }), {
+		code: "BAD_REQUEST",
+	});
+});
+
+test("what's unticked counts for nothing, and is gone after a day", async () => {
+	const no = { code: "NOT_FOUND" };
+	const [win, back] = [randomUUID(), randomUUID()];
+	const add = { areaId: null, day: today, text: "Ran" };
+	await kal.wins.add({ id: win, ...add });
+	await kal.setbacks.add({ id: back, ...add, note: null });
+	for (const [mine, theirs, id, list] of [
+		[kal.wins, eve.wins, win, "wins"],
+		[kal.setbacks, eve.setbacks, back, "setbacks"],
+	] as const) {
+		const has = async () => {
+			const data = await kal.tracked();
+			return [data[list], data.unticked[list]].map(
+				(all) => all.find((one) => one.id === id)?.text,
+			);
+		};
+		const edit = { id, areaId: null, text: "Ran  far", note: null };
+		await assert.rejects(theirs.tick({ id, done: false }), no);
+		await assert.rejects(theirs.update(edit), no);
+		await mine.tick({ id, done: false });
+		await mine.update(edit);
+		assert.deepEqual(await has(), [undefined, "Ran far"]);
+		await mine.tick({ id, done: true });
+		assert.deepEqual(await has(), ["Ran far", undefined]);
+		await mine.tick({ id, done: false });
+	}
+	await db
+		.update(s.win)
+		.set({ untickedAt: new Date(Date.now() - 25 * 60 * 60_000) })
+		.where(eq(s.win.id, win));
+	const { unticked } = await kal.tracked();
+	assert.deepEqual([unticked.wins, unticked.setbacks.length], [[], 1]);
+	await sweepUnticked(db);
+	await assert.rejects(kal.wins.tick({ id: win, done: true }), no);
+	await kal.setbacks.tick({ id: back, done: true }); // not swept yet
+	await kal.setbacks.remove({ id: back });
+});
+
 test("removing an area keeps what was in it", async () => {
 	await kal.areas.add({ name: "Work", color: "blue" });
 	await kal.areas.add({ name: "Music", color: "pink" });
@@ -278,20 +365,149 @@ test("a plan counts for nothing until it's done, then it's a one-off", async () 
 		text: "Join the gym",
 	});
 	assert.ok(loggedAt && Math.abs(Date.now() - loggedAt.getTime()) < 60_000);
-	await kal.plans.remove({ id: after.plans[0]?.id ?? "" });
+	// It's kept, and opens again if the one-off goes.
+	assert.equal(after.plans.find((p) => p.id === id)?.winId, winId);
 	await kal.wins.remove({ id: winId });
+	assert.equal(
+		(await kal.tracked()).plans.find((p) => p.id === id)?.winId,
+		null,
+	);
+	for (const { id } of plans) await kal.plans.remove({ id });
 	assert.deepEqual((await kal.tracked()).plans, []);
 
-	// One that repeats stays, and moves on to its next time.
+	// One that repeats moves on to its next time, as a plan of its own.
 	await kal.plans.add({ ...plan, repeat: "week" }); // in 3 days, then every week
 	const [weekly] = (await kal.tracked()).plans;
 	assert.ok(weekly);
 	const early = await kal.plans.done({ id: weekly.id, day: today });
-	const [moved] = (await kal.tracked()).plans;
-	assert.ok(moved);
+	const both = (await kal.tracked()).plans;
+	const moved = both.find((p) => p.repeat);
+	assert.ok(both.length === 2 && moved);
 	assert.equal(planDay(moved, today), addDays(today, 10));
+	assert.equal(both.find((p) => p !== moved)?.winId, early);
 	await kal.wins.remove({ id: early });
-	await kal.plans.remove({ id: weekly.id });
+	for (const { id } of both) await kal.plans.remove({ id });
+});
+
+test("a plan's steps are ticked on their own, and each one is a one-off", async () => {
+	const no = { code: "NOT_FOUND" };
+	const [id, buy, paint] = [randomUUID(), randomUUID(), randomUUID()];
+	const plan = {
+		id,
+		areaId: null,
+		day: addDays(today, 5),
+		text: "Do up the room",
+		repeat: null,
+		doneUntil: null,
+		steps: [
+			{
+				id: buy,
+				text: "Buy  paint",
+				day: today,
+				time: "14:30",
+				winId: null,
+			},
+			// A time needs a day.
+			{ id: paint, text: "Paint", day: null, time: "09:00", winId: null },
+		],
+	};
+	const get = async () => (await kal.tracked()).plans.find((p) => p.id === id);
+	await kal.plans.add(plan);
+	await kal.plans.add(plan); // tried again after the answer got lost
+	const undone = { winId: null, doneOn: null };
+	assert.deepEqual((await get())?.steps, [
+		{ ...undone, id: buy, text: "Buy paint", day: today, time: "14:30" },
+		{ ...undone, id: paint, text: "Paint", day: null, time: null },
+	]);
+
+	const winId = randomUUID();
+	const tick = { id, stepId: buy, day: today, winId };
+	await assert.rejects(eve.plans.tick(tick), no);
+	assert.equal(await kal.plans.tick(tick), winId);
+	await assert.rejects(kal.plans.tick({ ...tick, winId: undefined }), no); // only once
+	assert.equal((await get())?.steps[0]?.doneOn, today);
+
+	// Edited: what's ticked stays ticked, and nobody else's one-off or step can be used.
+	const [ticked, open] = (await get())?.steps ?? [];
+	assert.ok(ticked && open);
+	await kal.plans.update({ ...plan, steps: [open, ticked] });
+	assert.deepEqual(
+		(await get())?.steps.map((step) => [step.id, step.winId]),
+		[
+			[paint, null],
+			[buy, winId],
+		],
+	);
+	const eves = { ...plan, id: randomUUID() };
+	await assert.rejects(eve.plans.add(eves), no);
+	await eve.plans.add({
+		...eves,
+		steps: [{ id: randomUUID(), text: "x", day: null, winId }],
+	});
+	assert.equal((await eve.tracked()).plans[0]?.steps[0]?.winId, null);
+	await eve.plans.remove({ id: eves.id });
+	const taken = { id: randomUUID(), text: "x", day: null, winId };
+	await assert.rejects(
+		eve.plans.add({ ...eves, steps: [{ ...taken, doneOn: today }] }),
+		no,
+	);
+
+	// Finished, then undone: the steps come back as they were.
+	const before = await get();
+	assert.ok(before);
+	const done = await kal.plans.done({ id, day: today });
+	assert.deepEqual(await get(), { ...before, winId: done });
+	await kal.wins.remove({ id: done });
+	assert.deepEqual(await get(), before);
+	await kal.wins.remove({ id: winId });
+	assert.equal((await get())?.steps[1]?.doneOn, null); // open again
+
+	// Not counted: it's done, but only the whole plan is a one-off.
+	const wins = async () => (await kal.tracked()).wins.length;
+	const start = await wins();
+	const quiet = { ...plan, countSteps: false };
+	await kal.plans.update(quiet);
+	assert.equal(await kal.plans.tick({ id, stepId: buy, day: today }), null);
+	assert.equal((await get())?.steps[0]?.doneOn, today);
+	assert.equal(await wins(), start);
+	// Counted after all, then not again, then opened.
+	const kept = { ...plan.steps[0], id: buy, text: "Buy", day: null, winId };
+	const steps = [{ ...kept, doneOn: today }];
+	await kal.plans.update({ ...plan, countSteps: true, steps });
+	assert.equal((await get())?.steps[0]?.winId, winId);
+	assert.equal(await wins(), start + 1);
+	await kal.plans.update({ ...quiet, steps });
+	assert.equal((await get())?.steps[0]?.doneOn, today);
+	assert.equal(await wins(), start);
+	await kal.plans.tick({ id, stepId: buy, day: null });
+	assert.equal((await get())?.steps[0]?.doneOn, null);
+
+	// One that repeats starts them over, and they have no days of their own.
+	await kal.plans.update({
+		...plan,
+		day: today,
+		repeat: "day",
+		countSteps: true,
+	});
+	assert.equal((await get())?.steps[0]?.day, null);
+	const first = await kal.plans.tick({ id, stepId: buy, day: today });
+	const next = { id: randomUUID(), stepIds: [randomUUID(), randomUUID()] };
+	const daily = await get();
+	assert.ok(daily);
+	const undo = await kal.plans.done({ id, day: today, next });
+	await kal.plans.remove({ id: next.id });
+	await kal.wins.remove({ id: undo });
+	await kal.plans.update(daily);
+	assert.deepEqual(await get(), daily);
+	const all = await kal.plans.done({ id, day: today, next });
+	assert.equal((await get())?.steps[0]?.winId, first);
+	const again = (await kal.tracked()).plans.find((p) => p.id === next.id);
+	assert.deepEqual(
+		again?.steps.map((step) => [step.id, step.doneOn]),
+		next.stepIds.map((stepId) => [stepId, null]),
+	);
+	for (const one of [id, next.id]) await kal.plans.remove({ id: one });
+	for (const one of [first, all]) if (one) await kal.wins.remove({ id: one });
 });
 
 test("a goal is reached a milestone at a time, and each one is a one-off", async () => {
@@ -304,7 +520,7 @@ test("a goal is reached a milestone at a time, and each one is a one-off", async
 		...goal,
 		areaId,
 		startedOn: today,
-		milestones: ["Run 1 km", "Run 5 km", "Run a 10K"],
+		milestones: ["Run 1 km", "Run 5 km", "Run a 10K"].map((text) => ({ text })),
 	};
 	const before = (await kal.tracked()).wins.length;
 	await assert.rejects(eve.goals.add(wanted), no);
@@ -321,7 +537,7 @@ test("a goal is reached a milestone at a time, and each one is a one-off", async
 	assert.equal(start, "Can't run");
 	assert.deepEqual(
 		milestones.map((m) => m.text),
-		wanted.milestones,
+		wanted.milestones.map((m) => m.text),
 	);
 	assert.equal((await kal.tracked()).wins.length, before); // counts for nothing yet
 
@@ -433,6 +649,10 @@ test("nobody can reach someone else's data", async () => {
 	await assert.rejects(eve.habits.add({ ...reading, areaId }), no);
 	await assert.rejects(eve.wins.add({ areaId, day: today, text: "x" }), no);
 	await assert.rejects(
+		eve.setbacks.add({ areaId, day: today, text: "x", note: null }),
+		no,
+	);
+	await assert.rejects(
 		eve.areas.update({ id: areaId, name: "x", color: "pink" }),
 		no,
 	);
@@ -500,6 +720,7 @@ test("sharing shows one thing, to the right people, without slip notes", async (
 	// An area brings its own habits and one-offs, and nothing from anywhere else.
 	const areaId = (await kal.tracked()).areas[0]?.id ?? "";
 	await kal.wins.add({ areaId, day: today, text: "In the area" });
+	await kal.setbacks.add({ areaId, day: today, text: "Hidden", note: "Why" });
 	await kal.habits.add({ ...reading, name: "Inbox", areaId });
 	await kal.shares.addPerson({ what: { areaId }, username: names.eve });
 	const area = (await eve.shares.list()).withMe[0]?.id ?? "";
@@ -513,6 +734,7 @@ test("sharing shows one thing, to the right people, without slip notes", async (
 		["In the area"],
 	);
 	assert.ok(!JSON.stringify(data.wins).includes("loggedAt"));
+	assert.ok(!JSON.stringify(data).includes("Hidden"));
 	await eve.shares.leave({ id: area });
 	await assert.rejects(eve.shares.view({ id: area }), no);
 });

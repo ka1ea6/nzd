@@ -14,7 +14,8 @@ export const OPEN: Topic = "open";
 export const io = new Server({ serveClient: false });
 
 /** Only for changes nobody else can ever see. */
-const PRIVATE = /^(reminders\.|plans\.(?!done)|goals\.(?!reach)|habits\.note$)/;
+const PRIVATE =
+	/^(reminders\.|setbacks\.|plans\.(?!done|tick)|goals\.(?!reach)|habits\.note$)/;
 
 const uuid = z.uuid().optional().catch(undefined);
 /** What any change's input can say about what it touches. It hasn't been checked yet. */
@@ -118,7 +119,10 @@ async function touched(db: Db, path: string, input: unknown): Promise<Topic[]> {
 	]);
 	const topics = [...shares, ...challenges].map((one) => one.id);
 	// The lists of what's shared only show names, colours and people.
-	if (!["shares", "areas"].includes(kind) && path !== "habits.update")
+	if (
+		!["shares", "areas"].includes(kind) &&
+		!["habits.update", "habits.remove"].includes(path)
+	)
 		return topics;
 	const people = await db
 		.select({ id: s.sharePerson.userId })

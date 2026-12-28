@@ -1,16 +1,18 @@
 "use client";
 
 import { addDays, countBetween, type Day, habitRecord } from "@nzd/db/rules";
-import { useSuspenseQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import { Back } from "@/components/back";
 import { Year } from "@/components/calendar";
 import { HabitForm } from "@/components/habit-form";
 import { PauseForm } from "@/components/pause-form";
+import { RemoveHabit } from "@/components/remove-habit";
 import { Sheet } from "@/components/reveal";
 import { ShareForm } from "@/components/share";
 import { Button } from "@/components/ui/button";
+import { newId } from "@/lib/changes";
 import { areaHex, tint } from "@/lib/colors";
 import { useDates } from "@/lib/dates";
 import {
@@ -26,9 +28,8 @@ import {
 	times,
 } from "@/lib/describe";
 import { areaHref, type Dates, plural, signed } from "@/lib/format";
-import { useTRPC } from "@/lib/trpc/client";
 import { useLocalDay } from "@/lib/use-local-day";
-import { useTrack } from "@/lib/use-track";
+import { useTrack, useTracked } from "@/lib/use-track";
 
 const span = ({ shortDay, range }: Dates, from: Day, until: Day | null) =>
 	until === from
@@ -49,11 +50,13 @@ export function HabitDetails({
 	challenge?: { id: string; name: string } | null;
 }) {
 	useLocalDay(today);
-	const trpc = useTRPC();
 	const dates = useDates();
-	const { data } = useSuspenseQuery(trpc.tracked.queryOptions());
+	const router = useRouter();
+	const data = useTracked();
 	const { addHabit, resumeHabit, removePause } = useTrack();
-	const [panel, setPanel] = useState<"edit" | "pause" | "share">("edit");
+	const [panel, setPanel] = useState<"edit" | "pause" | "share" | "remove">(
+		"edit",
+	);
 	const [open, setOpen] = useState(false);
 	const [year, setYear] = useState(dates.year(today));
 	const close = () => setOpen(false);
@@ -63,6 +66,11 @@ export function HabitDetails({
 	};
 
 	const habit = data.habits.find((h) => h.id === id);
+	// Deleted, here or on another device.
+	const isGone = !habit;
+	useEffect(() => {
+		if (isGone) router.replace("/app");
+	}, [isGone, router]);
 	if (!habit) return null;
 	const { kind, target, period, weight, entries, notes, pauses } = habit;
 	const isStop = kind === "stop";
@@ -122,10 +130,10 @@ export function HabitDetails({
 					{habit.archived ? (
 						<Button
 							variant="outline"
-							disabled={addHabit.isPending}
 							onClick={() =>
 								// Adding an archived habit's name again brings it back.
 								addHabit.mutate({
+									id: newId(),
 									name: habit.name,
 									areaId: habit.areaId,
 									kind,
@@ -147,7 +155,6 @@ export function HabitDetails({
 								(paused ? (
 									<Button
 										variant="outline"
-										disabled={resumeHabit.isPending}
 										onClick={() => resumeHabit.mutate({ id, today })}
 									>
 										Resume
@@ -161,6 +168,9 @@ export function HabitDetails({
 					)}
 					<Button variant="outline" onClick={() => show("share")}>
 						Share
+					</Button>
+					<Button variant="outline" onClick={() => show("remove")}>
+						{habit.archived ? "Delete" : "Remove"}
 					</Button>
 				</div>
 			</section>
@@ -251,7 +261,6 @@ export function HabitDetails({
 								<Button
 									variant="link"
 									aria-label={`Remove the pause ${span(dates, p.from, p.until)}`}
-									disabled={removePause.isPending}
 									onClick={() => removePause.mutate({ id, pauseId: p.id })}
 								>
 									Remove
@@ -268,7 +277,9 @@ export function HabitDetails({
 				title={
 					panel === "edit"
 						? "Edit habit"
-						: `${panel === "pause" ? "Pause" : "Share"} ${habit.name}`
+						: panel === "remove"
+							? `${habit.archived ? "Delete" : "Remove"} ${habit.name}?`
+							: `${panel === "pause" ? "Pause" : "Share"} ${habit.name}`
 				}
 			>
 				{panel === "share" && <ShareForm what={{ habitId: id }} />}
@@ -280,6 +291,9 @@ export function HabitDetails({
 						today={today}
 						onDone={close}
 					/>
+				)}
+				{panel === "remove" && (
+					<RemoveHabit habit={habit} data={data} today={today} onDone={close} />
 				)}
 				{panel === "pause" && (
 					<PauseForm id={id} today={today} onDone={close} />

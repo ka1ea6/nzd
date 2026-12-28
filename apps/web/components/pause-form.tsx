@@ -2,6 +2,7 @@ import type { Day } from "@nzd/db/rules";
 import { useState } from "react";
 import { DateField } from "@/components/date-field";
 import { Button } from "@/components/ui/button";
+import { newId } from "@/lib/changes";
 import { useTrack } from "@/lib/use-track";
 
 export function PauseForm({
@@ -21,10 +22,13 @@ export function PauseForm({
 			className="grid gap-5"
 			onSubmit={(event) => {
 				event.preventDefault();
-				pauseHabit.mutate(
-					{ id, from, until: until || null },
-					{ onSuccess: onDone },
-				);
+				pauseHabit.mutate({
+					id,
+					pauseId: newId(),
+					from,
+					until: until || null,
+				});
+				onDone();
 			}}
 		>
 			<p>
@@ -53,9 +57,7 @@ export function PauseForm({
 					If you don’t know yet, resume when you’re back.
 				</p>
 			</div>
-			<Button type="submit" disabled={pauseHabit.isPending}>
-				Pause
-			</Button>
+			<Button type="submit">Pause</Button>
 		</form>
 	);
 }

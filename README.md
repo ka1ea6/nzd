@@ -33,8 +33,8 @@ bun dev                                      # http://localhost:3200
 
 All of them live in `packages/db/src/rules.ts`, which the web app and the API share. Nothing derived is stored: the API sends the whole history and the browser works out every count and streak.
 
-- **Zero day:** a day with no habit ticked and no one-off written down. Slips don't count, and neither does a clean day. A habit is one thing however often it's ticked, so 8 glasses of water is one, and so is the first.
-- **The day's counter:** steps forward minus steps back. A habit moves it by its weight (1 to 5) once a day, however often it's logged: forward when you do it, back when you slip or use up some of a limit. A one-off is 1. It can go below zero, and never decides whether the day was a zero. Changing a weight changes past days too.
+- **Zero day:** a day with no habit ticked and no one-off written down. Slips and step backs don't count, and neither does a clean day. A habit is one thing however often it's ticked, so 8 glasses of water is one, and so is the first.
+- **The day's counter:** steps forward minus steps back. A habit moves it by its weight (1 to 5) once a day, however often it's logged: forward when you do it, back when you slip or use up some of a limit. A one-off is 1, and a step back takes 1 off. It can go below zero, and never decides whether the day was a zero. Changing a weight changes past days too.
 - **Current run:** days in a row that weren't zero. An unfinished today doesn't break it.
 - **Keep doing:** a target per day, week, month or year, ticked at most once a day unless the target is several a day. The streak is periods in a row that hit the target. An unfinished period never breaks it. Weeks start on Monday.
 - **Badges:** at 3, 7, 14, 30, 60, 100, 200, 365, 500 and 1000 days without a zero, for the current run. The flame by the date on Today opens them.
@@ -46,11 +46,15 @@ All of them live in `packages/db/src/rules.ts`, which the web app and the API sh
 - **Your progress** (`/app/progress`): steps by area and how often each habit hit its target, over the last 7 days, 4 weeks, 12 weeks or 12 months (13 in the Ethiopian calendar). “Up from” compares with the same number of days just before. An unfinished day, week or month isn’t counted as a miss.
 - **At risk:** a weekly, monthly or yearly habit that can afford to miss at most one more day. It moves to the top of its area.
 - **Areas:** you add your own, each with a colour. The streak is days in a row with something done, whether a habit or a one-off. Today never breaks it before it’s over.
-- **Plans:** a one-off that isn't done yet, for today or later. It counts for nothing until it's ticked, when it becomes a one-off on that day. One that isn't done stays on today's list until it's done or removed. One that repeats (every day, week or month) moves to its next time when it's ticked or skipped, and missed ones don't pile up. Unlike a habit it has no target or streak. One can only be ticked once its day comes; before that, one that's just once can be moved to today. Days to come open from the week under today’s date, or the calendar above it, to plan on them. That calendar also shows how each day so far went.
+- **Plans:** a one-off that isn't done yet, for today or later. It counts for nothing until it's ticked, when it becomes a one-off on that day. Unticking that opens the plan again. One that isn't done stays on today's list until it's done or removed. One that repeats (every day, week or month) moves to its next time when it's ticked or skipped, and missed ones don't pile up. What was done stays behind as a plan of its own, just for that time. Unlike a habit it has no target or streak. One can only be ticked once its day comes; before that, one that's just once can be moved to today, or ticked if all its steps are done. Days to come open from the week under today’s date, or the calendar above it, to plan on them. That calendar also shows how each day so far went.
+- **A plan's steps:** up to 20, each with a day of its own, and a time on it, if the plan is just once. The time is only shown; nothing is sent at that time. A plan shows up on Today, and on the days to come, as soon as one of its steps does, and stays for the day once a step of it is done. Ticking a step makes it a one-off on that day, the same as reaching a milestone, and unticking it opens it again. The plan itself is ticked separately. With "Count every step" off, ticked steps aren't one-offs, so only the whole plan counts, once it's ticked. Changing that later also changes the steps already ticked.
+- **Plans in an area:** a plan is one card with its steps on a trail, not a line for each step. It's in its area's folder on Today while it's up, on every day a step of it was done, and on the day it was finished, and the same way in "Everything done" on the area's page. One that repeats starts its steps over each time it comes round.
 - **Goals:** where you are now, a finish line, and the milestones between them, in an area. One that never ends has a name instead of a finish line, and gets new milestones as it goes. The app offers one milestone at a time, on Today and on the area's page. Reaching one makes a one-off on that day, and unchecking it, or removing that one-off, opens it again. Until then it counts for nothing, and nothing happens if the date you're aiming for passes. The finish line is the last milestone, so a goal is done when that's reached.
-- **An area's page** (`/app/area/<id>`, or `none` for Everything else): its streak and last 12 weeks, goals, plans, habits, and everything done in it, week by week. A one-off shows the time it was logged, unless it was filled in on a later day.
+- **An area's page** (`/app/area/<id>`, or `none` for Everything else): its streak and last 12 weeks, goals, plans, habits, and everything done in it, week by week. A one-off, or a finished plan, shows the time it was logged, unless it was filled in on a later day.
 - **Changing a schedule** sets `habit.since`, and streaks ignore everything before it.
-- **Habits are archived, never deleted,** because deleting one would turn past days back into zeros.
+- **Step backs** (`setback`): something that set you back and isn't a habit, with a note on what set it off. One takes 1 off its day, never breaks a streak, and is never sent to anyone else, so what others see of a shared area can add up to more.
+- **Changing what was written down:** in an area's folder, tapping a one-off or a step back edits its words, note and area, and whether it was a step forward or back. Its circle unticks it: it counts for nothing then, but stays there for a day to tick again, with an X to remove it sooner. The API clears out older ones every hour. One from a plan or a milestone opens that again instead.
+- **Removing a habit** asks what happens to its history. Stopping only archives it, so past days keep it and it can come back. Deleting takes everything logged for it too, which can turn past days into zeros, and leaves any challenge it was for.
 
 Days are plain dates in the person's own timezone, which the browser keeps in a `tz` cookie.
 
@@ -59,7 +63,7 @@ Days are plain dates in the person's own timezone, which the browser keeps in a 
 An area or a habit can be shared with people by username, and with anyone who has its link (`apps/api/src/trpc/routers/shares.ts`). Both open the same read-only page, `/s/<id>`.
 
 - An area brings its habits, streaks and one-offs. A habit brings only itself.
-- Plans, goals and notes on what set off a slip are never sent to anyone else. A milestone that was reached is a one-off, so it comes with its area. What time a one-off was logged stays private too.
+- Plans, their steps, goals, step backs and notes on what set off a slip are never sent to anyone else. A milestone that was reached is a one-off, so it comes with its area. What time a one-off was logged stays private too.
 - Turning a link off kills it for good; turning it on again makes a new one.
 - What someone isn't allowed to see answers "not found", the same as if it didn't exist.
 
@@ -76,6 +80,10 @@ Something to do or avoid together for 1 to 366 days, either invite only or open 
 - With the four `R2_` variables set, pictures go to a private Cloudflare R2 bucket and the API sends them back. Without them they go to `apps/api/uploads`, a volume on the VPS. Ones already there keep being served from it. A picture that was never shared, or whose note is gone, is deleted after a day.
 - It runs on honesty: past days can be filled in, as everywhere else in the app.
 - Leaving, or deleting the challenge, keeps everyone's habit and history.
+
+## Saving
+
+Every change to what's tracked shows at once and is saved behind it. `apps/web/lib/changes.ts` says what each one does to the data, and `useTracked` puts the ones still being saved on top of what the server last sent. They're saved one at a time, in order. One that fails drops out again, and if the server couldn't be reached it can be sent again from the message. The browser picks the ids of what it adds, so something can be ticked or undone before it's saved. A new kind of change needs its function there, and it must be safe to apply twice.
 
 ## Live updates
 

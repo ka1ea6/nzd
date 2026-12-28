@@ -232,6 +232,7 @@ export const sharesRouter = router({
 				owner: owner?.name ?? "",
 				isArea: share.areaId !== null,
 				color: area?.color ?? null,
+				// Setbacks are private, so they aren't in here at all.
 				data: {
 					// A shared habit doesn't give away the name of the area it's in.
 					areas: area && share.areaId ? [area] : [],

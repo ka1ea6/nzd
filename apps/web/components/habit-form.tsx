@@ -11,9 +11,10 @@ import { DateField } from "@/components/date-field";
 import { Cards, HowOften, Pills, selectClass } from "@/components/fields";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { isHabitTaken, newId } from "@/lib/changes";
 import { HEX } from "@/lib/colors";
 import type { Area, Habit } from "@/lib/types";
-import { useTrack } from "@/lib/use-track";
+import { useTrack, useTracked } from "@/lib/use-track";
 
 export const kinds: { value: Kind; label: string; color: string }[] = [
 	{ value: "keep", label: "Keep doing", color: HEX.green },
@@ -34,7 +35,8 @@ export function HabitForm({
 	today: Day;
 	onDone: () => void;
 }) {
-	const { addHabit, updateHabit, archiveHabit } = useTrack();
+	const { addHabit, updateHabit } = useTrack();
+	const data = useTracked();
 	const [name, setName] = useState(habit?.name ?? "");
 	const [area, setArea] = useState(areaId ?? "");
 	const [kind, setKind] = useState<Kind>(habit?.kind ?? "keep");
@@ -46,10 +48,12 @@ export function HabitForm({
 	const target = Math.trunc(Number(times));
 	const rescheduled =
 		!!habit && (habit.period !== period || habit.target !== target);
-	const pending =
-		addHabit.isPending || updateHabit.isPending || archiveHabit.isPending;
 
 	function save() {
+		if (isHabitTaken(data, { id: habit?.id, name, kind })) {
+			toast.error("You already have a habit with that name.");
+			return;
+		}
 		const fields = {
 			name,
 			areaId: area || null,
@@ -64,12 +68,9 @@ export function HabitForm({
 					? since
 					: (habit?.since ?? null),
 		};
-		if (habit)
-			updateHabit.mutate(
-				{ id: habit.id, habit: fields },
-				{ onSuccess: onDone },
-			);
-		else addHabit.mutate(fields, { onSuccess: onDone });
+		if (habit) updateHabit.mutate({ id: habit.id, habit: fields });
+		else addHabit.mutate({ id: newId(), ...fields });
+		onDone();
 	}
 
 	return (
@@ -173,32 +174,7 @@ export function HabitForm({
 				</div>
 			)}
 
-			<Button type="submit" disabled={pending}>
-				{habit ? "Save" : "Add habit"}
-			</Button>
-			{habit && (
-				<p className="text-sm text-muted-foreground">
-					<Button
-						variant="link"
-						disabled={pending}
-						onClick={() =>
-							archiveHabit.mutate(
-								{ id: habit.id },
-								{
-									onSuccess: () => {
-										toast(`Archived ${habit.name}`);
-										onDone();
-									},
-								},
-							)
-						}
-					>
-						Archive this habit
-					</Button>
-					<br />
-					Past days keep it. Add the same name again to bring it back.
-				</p>
-			)}
+			<Button type="submit">{habit ? "Save" : "Add habit"}</Button>
 		</form>
 	);
 }

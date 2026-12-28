@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Mark } from "@/components/calendar";
 import { Pills } from "@/components/fields";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { ring } from "@/lib/colors";
 import { useCalendar, useDates } from "@/lib/dates";
 import {
@@ -111,6 +112,41 @@ export function DateField({ label, ...props }: Props & { label: string }) {
 	);
 }
 
+/** For a time as well as a day. Empty for no time. */
+type Time = { time: string; onTime: (time: string) => void };
+
+/** A date and a time on something in a list: only an icon until there is one. */
+export function DateButton({
+	label,
+	...props
+}: Props & Time & { label: string }) {
+	const dates = useDates();
+	const { value, time } = props;
+	return (
+		<MonthPopover
+			label={label}
+			{...props}
+			trigger={
+				<Popover.Trigger
+					aria-label={`${label}: ${value ? dates.longDay(value) : props.empty}${time && `, ${time}`}`}
+					className="flex h-11 min-w-11 shrink-0 flex-col items-center justify-center rounded-lg bg-(--control) px-2.5 font-semibold text-sm"
+				>
+					{value ? (
+						<>
+							<span className="leading-tight">{dates.shortDay(value)}</span>
+							{time && (
+								<span className="font-normal leading-tight">{time}</span>
+							)}
+						</>
+					) : (
+						<CalendarDaysIcon className="size-5 text-muted-foreground" />
+					)}
+				</Popover.Trigger>
+			}
+		/>
+	);
+}
+
 /** The month a day is in, that opens a calendar to go to any other day. */
 export function DayPicker({
 	day,
@@ -145,7 +181,7 @@ function MonthPopover({
 	label,
 	trigger,
 	...props
-}: Props & { label: string; trigger: React.ReactNode }) {
+}: Props & Partial<Time> & { label: string; trigger: React.ReactNode }) {
 	const saved = useCalendar();
 	const [open, setOpen] = useState(false);
 	const days = useRef<HTMLTableElement>(null);
@@ -193,11 +229,14 @@ function Month({
 	saved,
 	grid,
 	onDone,
-}: Props & {
-	saved: Calendar;
-	grid: React.RefObject<HTMLTableElement | null>;
-	onDone: () => void;
-}) {
+	time,
+	onTime,
+}: Props &
+	Partial<Time> & {
+		saved: Calendar;
+		grid: React.RefObject<HTMLTableElement | null>;
+		onDone: () => void;
+	}) {
 	const [calendar, setCalendar] = useState(saved);
 	const dates = CALENDARS[calendar];
 	const within = (day: Day) => clamp(day, min, max);
@@ -217,7 +256,8 @@ function Month({
 	const week = Array.from({ length: 7 }, (_, i) => i);
 	const pick = (day: Day | "") => {
 		onChange(day);
-		onDone();
+		// There may be a time to add.
+		if (!onTime || !day) onDone();
 	};
 	const jump = (
 		label: string,
@@ -360,6 +400,23 @@ function Month({
 					))}
 				</tbody>
 			</table>
+			{onTime && (
+				<div className="mt-3 flex items-center gap-2">
+					<label htmlFor="picker-time" className="shrink-0">
+						Time
+					</label>
+					<Input
+						id="picker-time"
+						type="time"
+						value={time}
+						// It needs a day first.
+						disabled={!value}
+						onChange={(event) => onTime(event.target.value)}
+						className="min-w-0 flex-1"
+					/>
+					<Button onClick={onDone}>Done</Button>
+				</div>
+			)}
 			{empty && value && (
 				<Button
 					variant="outline"

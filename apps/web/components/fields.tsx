@@ -25,15 +25,18 @@ export function Cards<T extends string>({
 	value,
 	onChange,
 	options,
+	stacked,
 }: {
 	legend: string;
 	name: string;
 	value: T;
 	onChange: (value: T) => void;
 	options: { value: T; label: string; hint?: string; color?: string }[];
+	/** One above the other, for longer hints. */
+	stacked?: boolean;
 }) {
 	return (
-		<fieldset className="grid grid-cols-2 gap-2.5">
+		<fieldset className={cn("grid gap-2.5", !stacked && "grid-cols-2")}>
 			<legend className="mb-1.5">{legend}</legend>
 			{options.map((o) => (
 				<label

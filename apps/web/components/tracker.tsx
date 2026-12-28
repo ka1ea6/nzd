@@ -13,8 +13,8 @@ import {
 	nextMilestone,
 	stepsByDay,
 } from "@nzd/db/rules";
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { ChevronRightIcon } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronRightIcon, MinusIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { AreaForm } from "@/components/area-form";
@@ -24,6 +24,8 @@ import { MyChallenges } from "@/components/challenges";
 import { NextMilestoneRow } from "@/components/goals";
 import { HabitForm } from "@/components/habit-form";
 import { HabitRow } from "@/components/habit-row";
+import { type Entry, LogForm, LogRow, withUnticked } from "@/components/log";
+import { isForNow, notFrom, PlanRow, wasDoneOn } from "@/components/plan-card";
 import { Plans, plannedOn } from "@/components/plans";
 import { Sheet } from "@/components/reveal";
 import { Flame, StreakButton } from "@/components/streak";
@@ -36,8 +38,19 @@ import { areaHref, plural } from "@/lib/format";
 import { useTRPC } from "@/lib/trpc/client";
 import type { Area, Habit } from "@/lib/types";
 import { useLocalDay } from "@/lib/use-local-day";
+import { useTracked } from "@/lib/use-track";
 
-type Panel = { form: "habit"; areaId: string | null } | { form: "area" };
+type Panel =
+	| { form: "habit"; areaId: string | null }
+	| { form: "area" | "setback" }
+	| { form: "edit"; entry: Entry; done: boolean; back: boolean };
+
+const TITLES = {
+	habit: "Add a habit",
+	area: "Add an area",
+	setback: "Log a step back",
+	edit: "Edit",
+};
 
 /** The day's counter in words. */
 function headline(
@@ -72,7 +85,7 @@ export function Tracker({
 	useLocalDay(today);
 	const trpc = useTRPC();
 	const dates = useDates();
-	const { data } = useSuspenseQuery(trpc.tracked.queryOptions());
+	const data = useTracked();
 	const isToday = day === today;
 	const { data: all } = useQuery({
 		...trpc.challenges.list.queryOptions({ today }),
@@ -100,6 +113,9 @@ export function Tracker({
 		!data.areas.length &&
 		!data.habits.length &&
 		!data.wins.length &&
+		!data.setbacks.length &&
+		!data.unticked.wins.length &&
+		!data.unticked.setbacks.length &&
 		!data.plans.length &&
 		!data.goals.length;
 
@@ -129,7 +145,24 @@ export function Tracker({
 				(area ||
 					!challenges.some((c) => c.habitId === h.id && c.startsOn <= today)),
 		);
-		const wins = data.wins.filter((w) => w.day === day && w.areaId === areaId);
+		const isHere = (entry: Entry) =>
+			entry.day === day && entry.areaId === areaId;
+		const plans = data.plans.filter(
+			(p) =>
+				p.areaId === areaId &&
+				(wasDoneOn(p, data.wins, day) || (isToday && isForNow(p, today))),
+		);
+		const wins = notFrom(
+			withUnticked(data.wins, data.unticked.wins, isHere),
+			plans,
+		);
+		// The rest are from a milestone, or a plan that moved to another area.
+		const own = notFrom(wins, data.plans);
+		const setbacks = withUnticked(
+			data.setbacks,
+			data.unticked.setbacks,
+			isHere,
+		);
 		const goals = data.goals.filter(
 			(g) => isToday && g.areaId === areaId && nextMilestone(g),
 		);
@@ -138,7 +171,9 @@ export function Tracker({
 			!area &&
 			data.areas.length &&
 			!inside.length &&
+			!plans.length &&
 			!wins.length &&
+			!setbacks.length &&
 			!goals.length
 		)
 			return null;
@@ -169,21 +204,58 @@ export function Tracker({
 				<Collapsible.Panel className="h-(--collapsible-panel-height) overflow-hidden px-5 transition-[height] duration-300 ease-in-out data-ending-style:h-0 data-starting-style:h-0 motion-reduce:transition-none">
 					<ul className="divide-y divide-foreground/20 border-foreground/20 border-y">
 						{rows("keep")}
-						{wins.map((win) => (
-							<WinRow
-								key={win.id}
-								win={win}
-								milestoneId={
-									data.goals
-										.flatMap((g) => g.milestones)
-										.find((m) => m.winId === win.id)?.id
-								}
+						{plans.map((plan) => (
+							<PlanRow
+								key={plan.id}
+								plan={plan}
+								areas={data.areas}
+								wins={data.wins}
+								day={day}
+								today={today}
 							/>
 						))}
+						{wins.map((win) => {
+							const milestoneId = data.goals
+								.flatMap((g) => g.milestones)
+								.find((m) => m.winId === win.id)?.id;
+							return milestoneId || !own.includes(win) ? (
+								<WinRow key={win.id} win={win} milestoneId={milestoneId} />
+							) : (
+								<LogRow
+									key={win.id}
+									entry={win}
+									done={win.done}
+									onEdit={() =>
+										show({
+											form: "edit",
+											entry: win,
+											done: win.done,
+											back: false,
+										})
+									}
+								/>
+							);
+						})}
 						{goals.map((goal) => (
 							<NextMilestoneRow key={goal.id} goal={goal} today={today} />
 						))}
 						{rows("stop")}
+						{setbacks.map((setback) => (
+							<LogRow
+								key={setback.id}
+								entry={setback}
+								done={setback.done}
+								back
+								onEdit={() =>
+									show({
+										form: "edit",
+										entry: setback,
+										done: setback.done,
+										back: true,
+									})
+								}
+							/>
+						))}
 						<WinLine key={day} areaId={areaId} day={day} name={name} />
 					</ul>
 					<div className="flex min-h-14 items-center justify-between gap-5">
@@ -268,6 +340,15 @@ export function Tracker({
 			) : (
 				<>
 					<WinForm key={day} areas={data.areas} day={day} />
+					<Button
+						variant="outline"
+						size="sm"
+						className="mt-2.5"
+						onClick={() => show({ form: "setback" })}
+					>
+						<MinusIcon />
+						Log a step back
+					</Button>
 					<div className="mt-8">
 						{data.areas.map((area) => block(area.name, area))}
 						{block(data.areas.length ? "Everything else" : "What you did")}
@@ -298,13 +379,27 @@ export function Tracker({
 			<Sheet
 				open={open}
 				onOpenChange={setOpen}
-				title={panel?.form === "habit" ? "Add a habit" : "Add an area"}
+				title={panel ? TITLES[panel.form] : ""}
 			>
 				{panel?.form === "habit" && (
 					<HabitForm
 						areaId={panel.areaId}
 						areas={data.areas}
 						today={today}
+						onDone={close}
+					/>
+				)}
+				{panel?.form === "setback" && (
+					<LogForm areas={data.areas} day={day} onDone={close} />
+				)}
+				{panel?.form === "edit" && (
+					<LogForm
+						key={panel.entry.id}
+						entry={panel.entry}
+						done={panel.done}
+						back={panel.back}
+						areas={data.areas}
+						day={day}
 						onDone={close}
 					/>
 				)}

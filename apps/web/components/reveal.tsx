@@ -40,8 +40,9 @@ function BottomSheet({
 				<Drawer.Viewport className="fixed inset-0 z-50 flex items-end justify-center">
 					<Drawer.Popup
 						className={cn(
+							// While it closes, a second tap can't send its form again.
 							// Swipe movement while dragging; off-screen before opening and while closing.
-							"w-full max-w-xl translate-y-(--drawer-swipe-movement-y) rounded-t-2xl bg-popover pb-[env(safe-area-inset-bottom)] text-popover-foreground shadow-lg outline-none ring-1 ring-foreground/10 transition-transform duration-[calc(500ms*var(--drawer-swipe-strength,1))] data-ending-style:translate-y-[calc(100%+2px)] data-starting-style:translate-y-[calc(100%+2px)] data-swiping:duration-0 data-swiping:select-none motion-reduce:transition-none",
+							"w-full max-w-xl translate-y-(--drawer-swipe-movement-y) rounded-t-2xl bg-popover pb-[env(safe-area-inset-bottom)] text-popover-foreground shadow-lg outline-none ring-1 ring-foreground/10 transition-transform duration-[calc(500ms*var(--drawer-swipe-strength,1))] data-ending-style:translate-y-[calc(100%+2px)] data-starting-style:translate-y-[calc(100%+2px)] data-swiping:duration-0 data-closed:pointer-events-none data-swiping:select-none motion-reduce:transition-none",
 							EASE,
 						)}
 					>
@@ -93,7 +94,7 @@ export function Sheet({
 		);
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
+			<DialogContent className="max-h-[90dvh] overflow-y-auto data-closed:pointer-events-none sm:max-w-md">
 				<DialogTitle>{title}</DialogTitle>
 				{children}
 			</DialogContent>
@@ -104,23 +105,27 @@ export function Sheet({
 /** What a panel asks before something that can't be undone. */
 export function Ask({
 	action,
+	disabled,
 	onCancel,
 	onConfirm,
 	children,
 }: {
 	action: string;
+	disabled?: boolean;
 	onCancel: () => void;
 	onConfirm: () => void;
 	children: React.ReactNode;
 }) {
 	return (
 		<div>
-			<p className="wrap-anywhere text-lg leading-snug">{children}</p>
+			<div className="wrap-anywhere text-lg leading-snug">{children}</div>
 			<div className="mt-6 grid grid-cols-2 gap-2.5">
 				<Button variant="outline" onClick={onCancel}>
 					Cancel
 				</Button>
-				<Button onClick={onConfirm}>{action}</Button>
+				<Button disabled={disabled} onClick={onConfirm}>
+					{action}
+				</Button>
 			</div>
 		</div>
 	);

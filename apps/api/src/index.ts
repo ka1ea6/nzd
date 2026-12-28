@@ -14,6 +14,7 @@ import { watchZeroDays } from "./push.ts";
 import { io } from "./trpc/announce.ts";
 import { createContext } from "./trpc/init.ts";
 import { appRouter } from "./trpc/router.ts";
+import { sweepUnticked } from "./trpc/tracked.ts";
 
 const app = express();
 // Only trust X-Forwarded-For from known proxy hops, so req.ip (rate limits) can't be spoofed.
@@ -74,7 +75,10 @@ app.use(errorHandler);
 
 if (env.VAPID_PUBLIC_KEY) watchZeroDays(db);
 setInterval(
-	() => sweepPictures(db).catch((error) => console.error("Sweep:", error)),
+	() =>
+		Promise.all([sweepPictures(db), sweepUnticked(db)]).catch((error) =>
+			console.error("Sweep:", error),
+		),
 	60 * 60_000,
 ).unref();
 

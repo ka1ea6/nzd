@@ -48,6 +48,8 @@ export const MAX_DURATION = 366;
 export const FIRST_DAY: Day = "2000-01-01";
 /** The most milestones a goal can have, with its finish line. */
 export const MAX_MILESTONES = 30;
+/** The most steps a plan can have. */
+export const MAX_STEPS = 20;
 
 export type Schedule = {
 	kind: Kind;
@@ -182,6 +184,28 @@ export function isPlannedOn(plan: Planned, on: Day, today: Day) {
 		nthTime(plan.day, plan.repeat, timesBy(plan.day, plan.repeat, on)) === on
 	);
 }
+
+type Step = { day: Day | null; doneOn: Day | null };
+
+/** A plan that repeats starts its steps over each time it comes round. */
+export const isStepDone = (
+	plan: Planned,
+	{ doneOn }: Pick<Step, "doneOn">,
+	today: Day,
+) => doneOn !== null && (!plan.repeat || doneOn >= planDay(plan, today));
+
+/** The first day there's something to do for a plan: the plan itself, or a step before it. */
+export const nextUp = (
+	plan: Planned & { steps: readonly Step[] },
+	today: Day,
+): Day =>
+	plan.steps.reduce(
+		(first, step) =>
+			step.day && step.day < first && !isStepDone(plan, step, today)
+				? step.day
+				: first,
+		planDay(plan, today),
+	);
 
 export const isPaused = (pauses: readonly Pause[], day: Day) =>
 	pauses.some((p) => p.from <= day && (!p.until || day <= p.until));
@@ -441,14 +465,15 @@ export const nextMilestone = <M extends { reachedOn: Day | null }>(
 type Steps = Record<Day, { forward: number; back: number }>;
 
 /**
- * Each day's counter: steps forward for what was done, steps back for slips. A habit moves it by its
- * weight once a day, however often it's logged, and a one-off by 1. It never decides whether a day
+ * Each day's counter: steps forward for what was done, steps back for slips and setbacks. A habit
+ * moves it by its weight once a day, however often it's logged, and a one-off or a setback by 1. It never decides whether a day
  * is a zero: only `doneByDay` does. Takes an area the way `doneByDay` does.
  */
 export function stepsByDay(
 	{
 		habits,
 		wins,
+		setbacks = [],
 	}: {
 		habits: readonly {
 			areaId?: string | null;
@@ -457,6 +482,8 @@ export function stepsByDay(
 			entries: Entries;
 		}[];
 		wins: readonly { areaId?: string | null; day: Day }[];
+		/** Missing from someone else's, since they're private. */
+		setbacks?: readonly { areaId?: string | null; day: Day }[];
 	},
 	areaId?: string | null,
 ) {
@@ -471,6 +498,7 @@ export function stepsByDay(
 		for (const day of Object.keys(entries))
 			on(day)[kind === "keep" ? "forward" : "back"] += weight;
 	for (const { day } of wins.filter(here)) on(day).forward += 1;
+	for (const { day } of setbacks.filter(here)) on(day).back += 1;
 	return steps;
 }
 

@@ -19,7 +19,9 @@ import {
 	isDay,
 	isPlannedOn,
 	isSafe,
+	isStepDone,
 	nextMilestone,
+	nextUp,
 	type Pause,
 	periodEnd,
 	periodStart,
@@ -178,9 +180,10 @@ test("steps: a habit moves the day by its weight once, and slips take it back", 
 			{ kind: "stop", weight: 2, entries: { [T]: 4, "2026-12-01": 1 } },
 		],
 		wins: [{ day: T }, { day: T }],
+		setbacks: [{ day: T }],
 	});
 	assert.deepEqual(steps, {
-		[T]: { forward: 6, back: 2 },
+		[T]: { forward: 6, back: 3 },
 		"2026-12-01": { forward: 0, back: 2 },
 	});
 });
@@ -394,6 +397,25 @@ test("progress: looking back over part of the history", () => {
 		),
 		null,
 	);
+});
+
+test("a plan is up when a step is, and one that repeats starts its steps over", () => {
+	const once = { day: "2026-12-28", repeat: null, doneUntil: null };
+	const step = (day: string | null, doneOn: string | null = null) => ({
+		day,
+		doneOn,
+	});
+	assert.equal(nextUp({ ...once, steps: [step(null)] }, T), "2026-12-28");
+	const steps = [step("2026-12-26"), step("2026-12-25"), step("2026-12-30")];
+	assert.equal(nextUp({ ...once, steps }, T), "2026-12-25");
+	steps[1] = step("2026-12-25", T);
+	assert.equal(nextUp({ ...once, steps }, T), "2026-12-26");
+
+	const daily = { day: "2026-12-01", repeat: "day" as const, doneUntil: null };
+	assert.ok(isStepDone(once, step(null, "2026-12-01"), T));
+	assert.ok(isStepDone(daily, step(null, T), T));
+	assert.ok(!isStepDone(daily, step(null, addDays(T, -1)), T));
+	assert.ok(!isStepDone(daily, step(null), T));
 });
 
 test("a plan that repeats comes round again once it's done, and never piles up", () => {

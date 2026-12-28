@@ -8,7 +8,7 @@ import {
 	type Kind,
 	MAX_DURATION,
 } from "@nzd/db/rules";
-import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { CheckIcon, ChevronRightIcon, FlagIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -34,7 +34,7 @@ import { describeWhen, fits, isCounted } from "@/lib/describe";
 import { plural } from "@/lib/format";
 import { useTRPC } from "@/lib/trpc/client";
 import type { Challenge, Challenges, Habit } from "@/lib/types";
-import { showError, useTrack } from "@/lib/use-track";
+import { showError, useTrack, useTracked } from "@/lib/use-track";
 import { cn } from "@/lib/utils";
 
 const LENGTHS = ["7", "14", "30", "90", "Other"] as const;
@@ -469,9 +469,8 @@ export function LogChallenge({
 	today: Day;
 }) {
 	const { habitId, name, endsOn, total } = challenge;
-	const trpc = useTRPC();
 	const router = useRouter();
-	const { data } = useSuspenseQuery(trpc.tracked.queryOptions());
+	const data = useTracked();
 	const { mark } = useTrack();
 	const habit = data.habits.find((h) => h.id === habitId);
 	if (!habit) return null;

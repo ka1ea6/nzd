@@ -64,7 +64,7 @@ export const habit = pgTable(
 		weight: integer().notNull().default(1),
 		/** Streaks ignore anything before this. Set when the schedule changes, and always for "stop". */
 		since: date(),
-		/** Archived, never deleted: deleting would turn past days back into zeros. */
+		/** No longer tracked. Past days keep it, where deleting it could turn them into zeros. */
 		archivedAt: timestamp({ withTimezone: true }),
 		createdAt: createdAt(),
 	},
@@ -108,14 +108,38 @@ export const win = pgTable(
 		areaId: areaId(),
 		day: date().notNull(),
 		text: text().notNull(),
+		/** Unticked, but kept for a day in case it comes back. Until then it counts for nothing. */
+		untickedAt: timestamp({ withTimezone: true }),
 		createdAt: createdAt(),
 	},
 	(t) => [index("win_user_day_idx").on(t.userId, t.day)],
 );
 
 /**
- * A one-off that isn't done yet. It counts for nothing: ticking it makes a `win`. One that repeats
- * is a single row, and `planDay` in rules.ts works out when it's next for.
+ * A step back that isn't a habit. It takes 1 off its day and nothing else, and is never sent to
+ * anyone else.
+ */
+export const setback = pgTable(
+	"setback",
+	{
+		id: id(),
+		userId: userId(),
+		areaId: areaId(),
+		day: date().notNull(),
+		text: text().notNull(),
+		/** What set it off. */
+		note: text(),
+		/** Unticked, but kept for a day in case it comes back. Until then it counts for nothing. */
+		untickedAt: timestamp({ withTimezone: true }),
+		createdAt: createdAt(),
+	},
+	(t) => [index("setback_user_day_idx").on(t.userId, t.day)],
+);
+
+/**
+ * A one-off that isn't done yet. It counts for nothing: ticking it makes a `win`, and removing that
+ * opens it again. One that repeats is a single row, and `planDay` in rules.ts works out when it's
+ * next for. Each time it's done, what was done stays behind as a plan of its own.
  */
 export const plan = pgTable(
 	"plan",
@@ -130,9 +154,42 @@ export const plan = pgTable(
 		/** If it repeats, the last time that's been done or skipped. */
 		doneUntil: date(),
 		text: text().notNull(),
+		/** Whether each step is a step forward too, or only the whole plan. */
+		countSteps: boolean().notNull().default(true),
+		/** The one-off it became. Null until it's done. */
+		winId: uuid()
+			.unique()
+			.references(() => win.id, { onDelete: "set null" }),
 		createdAt: createdAt(),
 	},
 	(t) => [index("plan_user_day_idx").on(t.userId, t.day)],
+);
+
+/**
+ * One thing to do for a plan, for a day of its own if the plan doesn't repeat. Ticking it makes a
+ * `win`, and removing that opens it again. If the plan's steps don't count, it only keeps the day.
+ */
+export const planStep = pgTable(
+	"plan_step",
+	{
+		id: id(),
+		planId: uuid()
+			.notNull()
+			.references(() => plan.id, { onDelete: "cascade" }),
+		/** Its place in the list, from 0. */
+		position: integer().notNull(),
+		text: text().notNull(),
+		day: date(),
+		/** Only with a day. */
+		time: time(),
+		/** The day it was done, if it didn't count. If it did, that's on its one-off. */
+		doneOn: date(),
+		/** The one-off it became. Null until it's done. */
+		winId: uuid()
+			.unique()
+			.references(() => win.id, { onDelete: "set null" }),
+	},
+	(t) => [index("plan_step_plan_idx").on(t.planId)],
 );
 
 /**

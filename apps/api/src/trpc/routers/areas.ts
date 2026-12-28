@@ -2,7 +2,7 @@ import { schema as s } from "@nzd/db";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { protectedProcedure, router } from "../init.ts";
-import { color, line, notFound, uniqueName } from "../shared.ts";
+import { color, line, newId, notFound, uniqueName } from "../shared.ts";
 
 const fields = z.object({
 	name: line(40),
@@ -10,12 +10,14 @@ const fields = z.object({
 });
 
 export const areasRouter = router({
-	add: protectedProcedure.input(fields).mutation(async ({ ctx, input }) => {
-		await uniqueName(
-			"an area",
-			ctx.db.insert(s.area).values({ userId: ctx.session.user.id, ...input }),
-		);
-	}),
+	add: protectedProcedure
+		.input(fields.extend({ id: newId }))
+		.mutation(async ({ ctx, input }) => {
+			await uniqueName(
+				"an area",
+				ctx.db.insert(s.area).values({ userId: ctx.session.user.id, ...input }),
+			);
+		}),
 
 	update: protectedProcedure
 		.input(fields.extend({ id: z.uuid() }))

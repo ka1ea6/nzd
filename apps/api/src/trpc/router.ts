@@ -7,6 +7,7 @@ import { goalsRouter } from "./routers/goals.ts";
 import { habitsRouter } from "./routers/habits.ts";
 import { plansRouter } from "./routers/plans.ts";
 import { remindersRouter } from "./routers/reminders.ts";
+import { setbacksRouter } from "./routers/setbacks.ts";
 import { sharesRouter } from "./routers/shares.ts";
 import { winsRouter } from "./routers/wins.ts";
 import { tracked } from "./tracked.ts";
@@ -26,6 +27,7 @@ export const appRouter = router({
 	areas: areasRouter,
 	habits: habitsRouter,
 	wins: winsRouter,
+	setbacks: setbacksRouter,
 	plans: plansRouter,
 	goals: goalsRouter,
 	reminders: remindersRouter,

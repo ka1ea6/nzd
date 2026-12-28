@@ -78,6 +78,34 @@
       "when": 1798272604110,
       "tag": "0010_complex_bullseye",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798440254372,
+      "tag": "0011_setbacks",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798441047363,
+      "tag": "0012_plan_steps",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798442051602,
+      "tag": "0013_plan_blocks",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798442882132,
+      "tag": "0014_unticked",
+      "breakpoints": true
     }
   ]
 }

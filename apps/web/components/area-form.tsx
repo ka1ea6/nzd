@@ -1,8 +1,10 @@
 import { COLORS } from "@nzd/db/rules";
 import { useState } from "react";
+import { toast } from "sonner";
 import { ColorField } from "@/components/fields";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { isAreaTaken, newId } from "@/lib/changes";
 import type { Area } from "@/lib/types";
 import { useTrack } from "@/lib/use-track";
 
@@ -24,16 +26,18 @@ export function AreaForm({
 	const { addArea, updateArea, removeArea } = useTrack();
 	const [name, setName] = useState(area?.name ?? "");
 	const [color, setColor] = useState<string>(area?.color ?? nextColor(areas));
-	const pending =
-		addArea.isPending || updateArea.isPending || removeArea.isPending;
-	const then = { onSuccess: onDone };
 	return (
 		<form
 			className="grid gap-5"
 			onSubmit={(event) => {
 				event.preventDefault();
-				if (area) updateArea.mutate({ id: area.id, name, color }, then);
-				else addArea.mutate({ name, color }, then);
+				if (isAreaTaken(areas, { id: area?.id, name })) {
+					toast.error("You already have an area with that name.");
+					return;
+				}
+				if (area) updateArea.mutate({ id: area.id, name, color });
+				else addArea.mutate({ id: newId(), name, color });
+				onDone();
 			}}
 		>
 			<div className="grid gap-1.5">
@@ -48,15 +52,15 @@ export function AreaForm({
 				/>
 			</div>
 			<ColorField color={color} onChange={setColor} />
-			<Button type="submit" disabled={pending}>
-				{area ? "Save" : "Add area"}
-			</Button>
+			<Button type="submit">{area ? "Save" : "Add area"}</Button>
 			{area && (
 				<p className="text-muted-foreground text-sm">
 					<Button
 						variant="link"
-						disabled={pending}
-						onClick={() => removeArea.mutate({ id: area.id }, then)}
+						onClick={() => {
+							removeArea.mutate({ id: area.id });
+							onDone();
+						}}
 					>
 						Remove this area
 					</Button>

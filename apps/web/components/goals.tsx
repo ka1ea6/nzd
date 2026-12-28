@@ -20,6 +20,7 @@ import { Circle, rowClass } from "@/components/habit-row";
 import { Ask, Sheet } from "@/components/reveal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { newId } from "@/lib/changes";
 import { areaHex, tint } from "@/lib/colors";
 import { useDates } from "@/lib/dates";
 import { dayAndYear, plural } from "@/lib/format";
@@ -39,33 +40,28 @@ export const partOf = (goal: Goal) =>
 function useReach(today: Day) {
 	const { reachMilestone, removeWin } = useTrack();
 	return {
-		isPending: reachMilestone.isPending || removeWin.isPending,
-		isReaching: reachMilestone.isPending,
-		// A promise, since what was tapped is gone by the time it's saved.
-		reach: ({ id, text }: Milestone, isFinish: boolean) =>
-			reachMilestone.mutateAsync({ id, day: today }).then(
-				(winId) =>
-					toast(`${isFinish ? "Finished" : "Reached"} ${text}`, {
-						action: {
-							label: "Undo",
-							onClick: () => removeWin.mutate({ id: winId }),
-						},
-					}),
-				() => {}, // already said
-			),
+		/** The next one takes its place at once, so a second quick tap has to wait. */
+		isPending: reachMilestone.isPending,
+		reach: ({ id, text }: Milestone, isFinish: boolean) => {
+			const winId = newId();
+			reachMilestone.mutate({ id, day: today, winId });
+			toast(`${isFinish ? "Finished" : "Reached"} ${text}`, {
+				action: {
+					label: "Undo",
+					onClick: () => removeWin.mutate({ id: winId }),
+				},
+			});
+		},
 		/** Its one-off goes, and with it the day it was reached. */
 		unreach: ({ id, text, winId, reachedOn }: Milestone) => {
 			if (!winId || !reachedOn) return;
-			removeWin.mutateAsync({ id: winId }).then(
-				() =>
-					toast(`Unchecked ${text}`, {
-						action: {
-							label: "Undo",
-							onClick: () => reachMilestone.mutate({ id, day: reachedOn }),
-						},
-					}),
-				() => {}, // already said
-			);
+			removeWin.mutate({ id: winId });
+			toast(`Unchecked ${text}`, {
+				action: {
+					label: "Undo",
+					onClick: () => reachMilestone.mutate({ id, day: reachedOn, winId }),
+				},
+			});
 		},
 	};
 }
@@ -93,7 +89,7 @@ export function NextMilestoneRow({ goal, today }: { goal: Goal; today: Day }) {
 						</span>
 					</span>
 				</span>
-				<Circle filled={isPending}>{isPending && <CheckIcon />}</Circle>
+				<Circle />
 			</button>
 		</li>
 	);
@@ -237,7 +233,7 @@ function GoalCard({
 	onNew?: () => void;
 }) {
 	const dates = useDates();
-	const { reach, unreach, isPending, isReaching } = useReach(today);
+	const { reach, unreach, isPending } = useReach(today);
 	const { start, startedOn, aimFor, milestones } = goal;
 	const name = goalName(goal);
 	const next = nextMilestone(goal);
@@ -293,7 +289,7 @@ function GoalCard({
 						onClick={() => reach(next, next === finish)}
 						className="-mr-2 grid size-11 shrink-0 place-items-center rounded-full"
 					>
-						<Circle filled={isReaching}>{isReaching && <CheckIcon />}</Circle>
+						<Circle />
 					</button>
 				</div>
 			)}
@@ -356,7 +352,6 @@ function GoalCard({
 										type="button"
 										aria-pressed="true"
 										aria-label={`Reached: ${m.text}`}
-										disabled={isPending}
 										onClick={() => unreach(m)}
 										className="-my-2 -mr-2 grid size-11 place-items-center rounded-full"
 									>
@@ -502,10 +497,9 @@ export function Goals({
 	);
 }
 
-/** A milestone being written. One that's new has no id yet. */
-type Draft = { key: string; id?: string; text: string; reached?: boolean };
-let drafts = 0;
-const blank = (): Draft => ({ key: `new ${drafts++}`, text: "" });
+/** A milestone being written. */
+type Draft = { id: string; isNew?: boolean; text: string; reached?: boolean };
+const blank = (): Draft => ({ id: newId(), isNew: true, text: "" });
 
 /** Laid out as the path itself, filled in from the start to the finish line. */
 function GoalForm({
@@ -535,21 +529,20 @@ function GoalForm({
 		const saved: Draft[] = goal.milestones
 			.filter((m) => m !== finish)
 			.map(({ id, text, reachedOn }) => ({
-				key: id,
 				id,
 				text,
 				reached: !!reachedOn,
 			}));
 		return adding ? [...saved, blank()] : saved;
 	});
-	const [added, setAdded] = useState(adding ? between.at(-1)?.key : undefined);
-	const pending = addGoal.isPending || updateGoal.isPending;
+	const [added, setAdded] = useState(adding ? between.at(-1)?.id : undefined);
+	const [endId] = useState(() => finish?.id ?? newId());
 	const isFull = between.length + 1 >= MAX_MILESTONES;
 	const add = () => {
 		if (isFull) return;
 		const next = blank();
 		setBetween([...between, next]);
-		setAdded(next.key);
+		setAdded(next.id);
 	};
 	const line = (
 		<span
@@ -567,26 +560,23 @@ function GoalForm({
 					start,
 					aimFor: (!isOpen && aimFor) || null,
 				};
-				const milestones: { id?: string; text: string }[] = between
+				const milestones = between
 					.filter((m) => m.text.trim())
 					.map(({ id, text }) => ({ id, text }));
-				if (!isOpen) milestones.push({ id: finish?.id, text: end });
+				if (!isOpen) milestones.push({ id: endId, text: end });
 				// Going on after the finish line: it was still reached.
 				else if (finish?.reachedOn)
 					milestones.push({ id: finish.id, text: finish.text });
-				const then = { onSuccess: onDone };
-				if (goal)
-					updateGoal.mutate({ id: goal.id, ...fields, milestones }, then);
+				if (goal) updateGoal.mutate({ id: goal.id, ...fields, milestones });
 				else
-					addGoal.mutate(
-						{
-							...fields,
-							areaId,
-							startedOn: today,
-							milestones: milestones.map((m) => m.text),
-						},
-						then,
-					);
+					addGoal.mutate({
+						id: newId(),
+						...fields,
+						areaId,
+						startedOn: today,
+						milestones,
+					});
+				onDone();
 			}}
 		>
 			<ol>
@@ -614,7 +604,7 @@ function GoalForm({
 				)}
 				{between.map((m, i) => (
 					<Stop
-						key={m.key}
+						key={m.id}
 						isField
 						isFilled={m.reached}
 						icon={m.reached && <CheckIcon />}
@@ -637,8 +627,8 @@ function GoalForm({
 									event.preventDefault();
 									if (m.text.trim()) add();
 								}}
-								autoFocus={m.key === added}
-								required={!!m.id}
+								autoFocus={m.id === added}
+								required={!m.isNew}
 								maxLength={200}
 								autoComplete="off"
 							/>
@@ -697,14 +687,11 @@ function GoalForm({
 					empty="No date"
 				/>
 			)}
-			<Button type="submit" disabled={pending}>
-				{goal ? "Save" : "Add goal"}
-			</Button>
+			<Button type="submit">{goal ? "Save" : "Add goal"}</Button>
 			{goal && (
 				<Button
 					variant="link"
 					className="justify-self-start"
-					disabled={pending}
 					onClick={onRemove}
 				>
 					Remove this goal

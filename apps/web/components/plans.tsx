@@ -6,30 +6,39 @@ import {
 	type Day,
 	daysBetween,
 	isPlannedOn,
+	isStepDone,
+	MAX_STEPS,
+	nextUp,
 	planDay,
 	REPEATS,
 	type Repeat,
 } from "@nzd/db/rules";
-import { useSuspenseQuery } from "@tanstack/react-query";
-import { CheckIcon, ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Back } from "@/components/back";
 import { DayAndWeek } from "@/components/calendar";
-import { DateField } from "@/components/date-field";
+import { DateButton, DateField } from "@/components/date-field";
 import { Cards, Pills } from "@/components/fields";
-import { Circle } from "@/components/habit-row";
+import {
+	canFinish,
+	describeDay,
+	isForNow,
+	PlanCard,
+	PlanCircle,
+	usePlanTicks,
+} from "@/components/plan-card";
 import { Sheet } from "@/components/reveal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { newId } from "@/lib/changes";
 import { areaHex, tint } from "@/lib/colors";
 import { useDates } from "@/lib/dates";
 import { capital, dayCalendar } from "@/lib/describe";
 import { type Dates, plural } from "@/lib/format";
-import { useTRPC } from "@/lib/trpc/client";
 import type { Area, Plan } from "@/lib/types";
 import { useLocalDay } from "@/lib/use-local-day";
-import { useTrack } from "@/lib/use-track";
+import { useTrack, useTracked } from "@/lib/use-track";
 import { cn } from "@/lib/utils";
 
 const WHEN = ["today", "tomorrow", "another day"] as const;
@@ -38,8 +47,96 @@ const WHEN = ["today", "tomorrow", "another day"] as const;
 const describeRepeat = (repeat: Repeat, day: Day, dates: Dates) =>
 	`every ${repeat === "week" ? dates.weekday(day) : repeat}`;
 
+/** Those for a day still to come, or with a step for it. */
 export const plannedOn = (plans: Plan[], day: Day, today: Day) =>
-	plans.filter((plan) => isPlannedOn(plan, day, today));
+	plans.filter(
+		(plan) =>
+			!plan.winId &&
+			(isPlannedOn(plan, day, today) ||
+				plan.steps.some((s) => s.day === day && !isStepDone(plan, s, today))),
+	);
+
+/** A step being written. */
+type Draft = Plan["steps"][number];
+const EMPTY = { text: "", day: null, time: null, winId: null, doneOn: null };
+
+/** The steps of a plan, in its form. Each can have a day of its own, unless the plan repeats. */
+function StepFields({
+	steps,
+	onChange,
+	hasDays,
+	today,
+}: {
+	steps: Draft[];
+	onChange: (steps: Draft[]) => void;
+	hasDays: boolean;
+	today: Day;
+}) {
+	const [added, setAdded] = useState("");
+	const isFull = steps.length >= MAX_STEPS;
+	const add = () => {
+		if (isFull) return;
+		const id = newId();
+		onChange([...steps, { id, ...EMPTY }]);
+		setAdded(id);
+	};
+	const edit = (id: string, change: Partial<Draft>) =>
+		onChange(steps.map((s) => (s.id === id ? { ...s, ...change } : s)));
+	return (
+		<fieldset>
+			<legend className="mb-1.5">Steps</legend>
+			{steps.length > 0 && (
+				<ol className="mb-2 grid gap-2">
+					{steps.map(({ id, text, day, time }, i) => (
+						<li key={id} className="flex gap-2">
+							<Input
+								aria-label={`Step ${i + 1}`}
+								value={text}
+								onChange={(event) => edit(id, { text: event.target.value })}
+								onKeyDown={(event) => {
+									if (event.key !== "Enter") return;
+									// Enter goes on to the next one, rather than saving halfway.
+									event.preventDefault();
+									if (text.trim()) add();
+								}}
+								autoFocus={id === added}
+								maxLength={200}
+								autoComplete="off"
+								className="flex-1"
+							/>
+							{hasDays && (
+								<DateButton
+									label={`Day for step ${i + 1}`}
+									value={day ?? ""}
+									onChange={(d) =>
+										edit(id, d ? { day: d } : { day: null, time: null })
+									}
+									time={time ?? ""}
+									onTime={(t) => edit(id, { time: t || null })}
+									today={today}
+									// One left from an earlier day can keep it.
+									min={day && day < today ? day : today}
+									empty="No date"
+								/>
+							)}
+							<button
+								type="button"
+								aria-label={`Remove step ${i + 1}`}
+								onClick={() => onChange(steps.filter((s) => s.id !== id))}
+								className="-mr-2 -ml-2 grid size-11 shrink-0 place-items-center rounded-full text-muted-foreground"
+							>
+								<XIcon className="size-4.5" />
+							</button>
+						</li>
+					))}
+				</ol>
+			)}
+			<Button variant="outline" size="sm" disabled={isFull} onClick={add}>
+				Add a step
+			</Button>
+		</fieldset>
+	);
+}
 
 function PlanForm({
 	plan,
@@ -70,8 +167,8 @@ function PlanForm({
 	// Added from a day's own page, so the day is already picked.
 	const picked = !plan && startOn > today;
 	const [repeat, setRepeat] = useState<Repeat | "">(plan?.repeat ?? "");
-	const pending =
-		addPlan.isPending || updatePlan.isPending || removePlan.isPending;
+	const [steps, setSteps] = useState<Draft[]>(plan?.steps ?? []);
+	const [countSteps, setCountSteps] = useState(plan?.countSteps ?? true);
 	return (
 		<form
 			className="grid gap-5"
@@ -83,22 +180,27 @@ function PlanForm({
 					repeat: repeat || null,
 					day,
 					doneUntil: null,
+					countSteps,
+					steps: steps
+						.filter((s) => s.text.trim())
+						// One that was done but didn't count needs a one-off if it does now.
+						.map((s) =>
+							countSteps && s.doneOn ? { ...s, winId: s.winId ?? newId() } : s,
+						),
 				};
 				if (plan)
-					updatePlan.mutate(
-						{
-							id: plan.id,
-							...fields,
-							// Only a new day or repeat starts it over.
-							...(day === due &&
-								fields.repeat === plan.repeat && {
-									day: plan.day,
-									doneUntil: plan.doneUntil,
-								}),
-						},
-						{ onSuccess: onDone },
-					);
-				else addPlan.mutate(fields, { onSuccess: onDone });
+					updatePlan.mutate({
+						id: plan.id,
+						...fields,
+						// Only a new day or repeat starts it over.
+						...(day === due &&
+							fields.repeat === plan.repeat && {
+								day: plan.day,
+								doneUntil: plan.doneUntil,
+							}),
+					});
+				else addPlan.mutate({ id: newId(), ...fields });
+				onDone();
 			}}
 		>
 			{picked && (
@@ -157,6 +259,32 @@ function PlanForm({
 					})),
 				]}
 			/>
+			<StepFields
+				steps={steps}
+				onChange={setSteps}
+				hasDays={!repeat}
+				today={today}
+			/>
+			{steps.length > 0 && (
+				<label className="-my-2 flex min-h-11 items-center gap-3">
+					<span className="flex-1">
+						Count every step
+						<span className="block text-muted-foreground text-sm">
+							{countSteps
+								? "Each one you tick is a step forward."
+								: "Only the whole plan counts, once it’s done."}
+						</span>
+					</span>
+					<input
+						type="checkbox"
+						role="switch"
+						checked={countSteps}
+						aria-checked={countSteps}
+						onChange={(event) => setCountSteps(event.target.checked)}
+						className="relative h-7 w-12 shrink-0 appearance-none rounded-full bg-input transition-colors before:absolute before:top-1 before:left-1 before:size-5 before:rounded-full before:bg-white before:transition-transform checked:bg-foreground checked:before:translate-x-5 motion-reduce:before:transition-none"
+					/>
+				</label>
+			)}
 			{areas.length > 0 && (
 				<Cards
 					legend="Area"
@@ -173,45 +301,37 @@ function PlanForm({
 					]}
 				/>
 			)}
-			<Button type="submit" disabled={pending}>
-				{plan ? "Save" : "Add to plans"}
-			</Button>
+			<Button type="submit">{plan ? "Save" : "Add to plans"}</Button>
 			{plan && (
 				<div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
 					{plan.repeat && (
 						<Button
 							variant="outline"
-							disabled={pending}
-							onClick={() =>
-								updatePlan.mutate(
-									{ ...plan, doneUntil: due },
-									{ onSuccess: onDone },
-								)
-							}
+							onClick={() => {
+								updatePlan.mutate({
+									...plan,
+									doneUntil: due,
+									steps: plan.steps.map((s) => ({
+										...s,
+										winId: null,
+										doneOn: null,
+									})),
+								});
+								onDone();
+							}}
 						>
 							Skip {due === today ? "today" : dates.shortDay(due)}
 						</Button>
 					)}
 					<Button
 						variant="link"
-						disabled={pending}
-						onClick={() =>
-							removePlan.mutate(
-								{ id: plan.id },
-								{
-									onSuccess: () => {
-										const { id: _, ...fields } = plan;
-										toast(`Removed ${plan.text}`, {
-											action: {
-												label: "Undo",
-												onClick: () => addPlan.mutate(fields),
-											},
-										});
-										onDone();
-									},
-								},
-							)
-						}
+						onClick={() => {
+							removePlan.mutate({ id: plan.id });
+							toast(`Removed ${plan.text}`, {
+								action: { label: "Undo", onClick: () => addPlan.mutate(plan) },
+							});
+							onDone();
+						}}
 					>
 						Remove this plan
 					</Button>
@@ -223,7 +343,7 @@ function PlanForm({
 
 /**
  * One-offs that aren't done yet. For today: those to tick, then the ones coming up. For a day to
- * come: just that day's. For one area: all of its own, as plain lines on the area's page.
+ * come: just that day's. For one area: all of its own, on the area's page.
  */
 export function Plans({
 	plans: all,
@@ -240,9 +360,10 @@ export function Plans({
 	areaId?: string | null;
 }) {
 	const isArea = areaId !== undefined;
-	const plans = isArea ? all.filter((p) => p.areaId === areaId) : all;
+	const plans = all.filter((p) => !p.winId && (!isArea || p.areaId === areaId));
 	const dates = useDates();
-	const { finishPlan, addPlan, updatePlan, removeWin } = useTrack();
+	const { updatePlan } = useTrack();
+	const { finish, tick } = usePlanTicks(areas);
 	const isToday = day === today;
 	const [open, setOpen] = useState(false);
 	const [editing, setEditing] = useState<Plan>();
@@ -251,120 +372,82 @@ export function Plans({
 		setOpen(true);
 	};
 
-	const describeDay = (due: Day) => {
-		const away = daysBetween(today, due);
-		if (away > 0) return away === 1 ? "tomorrow" : dates.longDay(due);
-		if (away === 0) return null;
-		return away === -1 ? "from yesterday" : `from ${plural(-away, "day")} ago`;
-	};
 	const describe = (plan: Plan) => {
 		const due = planDay(plan, today);
 		return capital(
 			[
-				isToday && (describeDay(due) ?? (isArea && "today")),
+				// On a day it's not for, it's there for one of its steps.
+				(isToday || !isPlannedOn(plan, day, today)) &&
+					(describeDay(due, today, dates) ?? (isArea && "today")),
 				plan.repeat && describeRepeat(plan.repeat, due, dates),
 			]
 				.filter(Boolean)
 				.join(", "),
 		);
 	};
-	const finish = (plan: Plan, area?: Area) =>
-		finishPlan.mutate(
-			{ id: plan.id, day: today },
-			{
-				onSuccess: (winId) =>
-					// Its folder may be closed, so say where it went.
-					toast(`Added to ${area?.name ?? "Everything else"}`, {
-						action: {
-							label: "Undo",
-							onClick: () =>
-								// One that repeats is still there, so it only moves back.
-								(plan.repeat ? updatePlan : addPlan).mutateAsync(plan).then(
-									() => removeWin.mutate({ id: winId }),
-									() => {}, // already said
-								),
-						},
-					}),
-			},
-		);
-	const moveToToday = (plan: Plan) =>
-		// A promise, since its line is gone or elsewhere by the time it's saved.
-		updatePlan.mutateAsync({ ...plan, day: today }).then(
-			() =>
-				toast(`Moved ${plan.text} to today`, {
-					action: { label: "Undo", onClick: () => updatePlan.mutate(plan) },
-				}),
-			() => {}, // already said
-		);
+	const moveToToday = (plan: Plan) => {
+		updatePlan.mutate({ ...plan, day: today });
+		toast(`Moved ${plan.text} to today`, {
+			action: { label: "Undo", onClick: () => updatePlan.mutate(plan) },
+		});
+	};
 	const list = (some: Plan[]) => (
-		<ul className={isArea ? "border-t" : "grid gap-2.5 md:grid-cols-2"}>
+		<ul className={cn("grid gap-2.5", !isArea && "md:grid-cols-2")}>
 			{some.map((plan) => {
-				const area = areas.find((a) => a.id === plan.areaId);
-				const when = describe(plan);
 				const isDue = planDay(plan, today) <= today;
-				const ticked =
-					finishPlan.isPending && finishPlan.variables.id === plan.id;
 				return (
 					<li
 						key={plan.id}
-						className={cn(
-							"flex items-center justify-between gap-4",
-							isArea ? "border-b py-2" : "tile py-2!",
-						)}
-						style={tint(areaHex(area))}
+						className="tile py-2!"
+						style={tint(areaHex(areas.find((a) => a.id === plan.areaId)))}
 					>
-						<button
-							type="button"
-							aria-haspopup="dialog"
-							onClick={() => show(plan)}
-							className="min-h-11 min-w-0 flex-1 text-left"
-						>
-							<span className="wrap-anywhere block text-lg leading-tight">
-								{plan.text}
-							</span>
-							{when && <span className="mt-0.5 block text-sm">{when}</span>}
-						</button>
-						{/* One that repeats keeps its days. */}
-						{isToday && !isDue && !plan.repeat && (
-							<Button
-								variant="outline"
-								size="sm"
-								aria-label={`Move to today: ${plan.text}`}
-								disabled={updatePlan.isPending}
-								onClick={() => moveToToday(plan)}
-							>
-								Move to today
-							</Button>
-						)}
-						{isToday && isDue && (
-							<button
-								type="button"
-								aria-label={`Done: ${plan.text}`}
-								disabled={finishPlan.isPending}
-								onClick={() => finish(plan, area)}
-								className="-mr-2 grid size-11 shrink-0 place-items-center rounded-full"
-							>
-								<Circle filled={ticked}>{ticked && <CheckIcon />}</Circle>
-							</button>
-						)}
+						<PlanCard
+							plan={plan}
+							day={today}
+							today={today}
+							when={describe(plan)}
+							onEdit={() => show(plan)}
+							// The steps of one that repeats are for that time only, so they wait for it.
+							onTick={
+								isToday && (isDue || !plan.repeat)
+									? (step) => tick(plan, step, today)
+									: undefined
+							}
+							control={
+								isToday &&
+								(canFinish(plan, today) ? (
+									<PlanCircle plan={plan} onClick={() => finish(plan, today)} />
+								) : (
+									// One that repeats keeps its days.
+									!plan.repeat && (
+										<Button
+											variant="outline"
+											size="sm"
+											aria-label={`Move to today: ${plan.text}`}
+											onClick={() => moveToToday(plan)}
+										>
+											Move to today
+										</Button>
+									)
+								))
+							}
+						/>
 					</li>
 				);
 			})}
 		</ul>
 	);
 
-	const byDay = plans
-		.map((plan) => ({ plan, due: planDay(plan, today) }))
-		.sort((a, b) => a.due.localeCompare(b.due));
+	const byDay = plans.toSorted((a, b) =>
+		nextUp(a, today).localeCompare(nextUp(b, today)),
+	);
 	const now = isArea
-		? byDay.map((p) => p.plan)
+		? byDay
 		: isToday
-			? byDay.filter((p) => p.due <= today).map((p) => p.plan)
+			? byDay.filter((p) => isForNow(p, today))
 			: plannedOn(plans, day, today);
 	const later =
-		isToday && !isArea
-			? byDay.filter((p) => p.due > today).map((p) => p.plan)
-			: [];
+		isToday && !isArea ? byDay.filter((p) => !isForNow(p, today)) : [];
 	return (
 		<section className={cn(!isArea && "mt-10")}>
 			<div className="mb-4 flex items-center justify-between gap-4">
@@ -424,7 +507,7 @@ export function DayToCome({
 }) {
 	useLocalDay(today);
 	const dates = useDates();
-	const { data } = useSuspenseQuery(useTRPC().tracked.queryOptions());
+	const data = useTracked();
 	const away = daysBetween(today, day);
 	return (
 		<>

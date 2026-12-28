@@ -15,6 +15,7 @@ import {
 	anyDay,
 	assertOwnArea,
 	line,
+	newId,
 	notFound,
 	pastDay,
 	uniqueName,
@@ -22,6 +23,8 @@ import {
 
 const fields = z
 	.object({
+		/** Only for a new one. */
+		id: newId,
 		name: line(60),
 		areaId: z.uuid().nullable(),
 		kind: z.enum(KINDS),
@@ -59,7 +62,7 @@ export async function addHabit(
 ) {
 	await assertOwnArea(db, userId, input.areaId);
 	// It keeps its old weight, since the form for a new habit doesn't ask for one.
-	const { weight: _, ...rest } = input;
+	const { id: _id, weight: _weight, ...rest } = input;
 	const [restored] = await db
 		.update(s.habit)
 		.set({ ...rest, archivedAt: null })
@@ -98,12 +101,13 @@ export const habitsRouter = router({
 			if (found.kind !== input.habit.kind)
 				throw new TRPCError({
 					code: "BAD_REQUEST",
-					message: "A habit can't change type. Archive it and add a new one.",
+					message: "A habit can't change type. Remove it and add a new one.",
 				});
 			await assertOwnArea(ctx.db, userId, input.habit.areaId);
+			const { id: _, ...habit } = input.habit;
 			await uniqueName(
 				"a habit",
-				ctx.db.update(s.habit).set(input.habit).where(eq(s.habit.id, input.id)),
+				ctx.db.update(s.habit).set(habit).where(eq(s.habit.id, input.id)),
 			);
 		}),
 
@@ -115,6 +119,14 @@ export const habitsRouter = router({
 				.update(s.habit)
 				.set({ archivedAt: new Date() })
 				.where(eq(s.habit.id, input.id));
+		}),
+
+	/** Deletes it for good, with everything logged for it. That also leaves any challenge it's for. */
+	remove: protectedProcedure
+		.input(z.object({ id: z.uuid() }))
+		.mutation(async ({ ctx, input }) => {
+			await ownHabit(ctx.db, ctx.session.user.id, input.id);
+			await ctx.db.delete(s.habit).where(eq(s.habit.id, input.id));
 		}),
 
 	/** Sets the day's count rather than adding to it, so a double tap or a retry can't miscount. */
@@ -169,19 +181,27 @@ export const habitsRouter = router({
 	pause: protectedProcedure
 		.input(
 			z
-				.object({ id: z.uuid(), from: anyDay, until: anyDay.nullable() })
+				.object({
+					id: z.uuid(),
+					pauseId: newId,
+					from: anyDay,
+					until: anyDay.nullable(),
+				})
 				.refine((p) => !p.until || p.until >= p.from, {
 					error: "The last day is before the first",
 				}),
 		)
-		.mutation(async ({ ctx, input: { id, from, until } }) => {
+		.mutation(async ({ ctx, input: { id, pauseId, from, until } }) => {
 			const habit = await ownHabit(ctx.db, ctx.session.user.id, id);
 			if (habit.kind === "stop")
 				throw new TRPCError({
 					code: "BAD_REQUEST",
 					message: "Only habits you keep doing can be paused.",
 				});
-			await ctx.db.insert(s.habitPause).values({ habitId: id, from, until });
+			await ctx.db
+				.insert(s.habitPause)
+				.values({ id: pauseId, habitId: id, from, until })
+				.onConflictDoNothing();
 		}),
 
 	/** Ends whatever pause covers today, which counts as the first day back. */

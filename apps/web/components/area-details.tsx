@@ -13,7 +13,6 @@ import {
 	stepsByDay,
 	sumSteps,
 } from "@nzd/db/rules";
-import { useSuspenseQuery } from "@tanstack/react-query";
 import { FlagIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -24,6 +23,7 @@ import { Goals, partOf } from "@/components/goals";
 import { AreaPlot, plotTint, slotsOf } from "@/components/graphs";
 import { HabitForm } from "@/components/habit-form";
 import { HabitRecord } from "@/components/habit-record";
+import { notFrom, PlanCard, wasDoneOn } from "@/components/plan-card";
 import { Plans } from "@/components/plans";
 import { Sheet } from "@/components/reveal";
 import { ShareForm } from "@/components/share";
@@ -37,9 +37,9 @@ import {
 	isCounted,
 } from "@/lib/describe";
 import { dayAndYear, dayHref, plural, timeIn } from "@/lib/format";
-import { useTRPC } from "@/lib/trpc/client";
-import type { Area, Goal, Tracked, Win } from "@/lib/types";
+import type { Area, Goal, Plan, Tracked, Win } from "@/lib/types";
 import { useLocalDay } from "@/lib/use-local-day";
+import { useTracked } from "@/lib/use-track";
 
 /** How an area is going, what's ahead in it, and everything done so far. */
 export function AreaDetails({
@@ -58,7 +58,7 @@ export function AreaDetails({
 	useLocalDay(today);
 	const dates = useDates();
 	const router = useRouter();
-	const { data } = useSuspenseQuery(useTRPC().tracked.queryOptions());
+	const data = useTracked();
 	const [panel, setPanel] = useState<"edit" | "share" | "habit">("edit");
 	const [open, setOpen] = useState(false);
 	const show = (next: typeof panel) => {
@@ -171,6 +171,7 @@ export function AreaDetails({
 			<Done
 				data={data}
 				goals={data.goals}
+				plans={data.plans}
 				area={area}
 				today={today}
 				timeZone={timeZone}
@@ -209,18 +210,20 @@ const FIRST = 2;
 const MORE = 8;
 
 /**
- * Everything done in an area, week by week. Milestones stand out, then one-offs, each with the time
- * it was logged, then habits.
+ * Everything done in an area, week by week. Plans and milestones stand out, then one-offs, each
+ * with the time it was logged, then habits.
  */
 function Done({
 	data,
 	goals,
+	plans: all,
 	area,
 	today,
 	timeZone,
 }: {
 	data: Omit<Tracked, "wins"> & { wins: Win[] };
 	goals: Goal[];
+	plans: Plan[];
 	area?: Area;
 	today: Day;
 	timeZone: string;
@@ -267,65 +270,93 @@ function Done({
 						</span>
 					</div>
 					<ul>
-						{days.map(({ day, habits, wins }) => (
-							<li key={day} className="flex gap-3 border-b py-2.5">
-								<Link
-									href={dayHref(day, today)}
-									prefetch={false}
-									aria-label={dates.longDay(day)}
-									className="w-14 shrink-0 text-muted-foreground text-sm leading-6"
-								>
-									{dates.short(dates.weekday(day))} {dates.date(day)}
-								</Link>
-								<div className="grid min-w-0 flex-1 gap-1">
-									{wins.map((win) => {
-										const about = milestoneOf(win.id);
-										if (!about)
+						{days.map(({ day, habits, wins }) => {
+							const plans = all.filter(
+								(p) => p.areaId === areaId && wasDoneOn(p, data.wins, day),
+							);
+							return (
+								<li key={day} className="flex gap-3 border-b py-2.5">
+									<Link
+										href={dayHref(day, today)}
+										prefetch={false}
+										aria-label={dates.longDay(day)}
+										className="w-14 shrink-0 text-muted-foreground text-sm leading-6"
+									>
+										{dates.short(dates.weekday(day))} {dates.date(day)}
+									</Link>
+									<div className="grid min-w-0 flex-1 gap-1">
+										{plans.map((plan) => {
+											const win = wins.find((w) => w.id === plan.winId);
+											return (
+												<div
+													key={plan.id}
+													className="rounded-lg bg-(--c) px-3 py-1 [--soft:#353a55]"
+													style={tint(areaHex(area))}
+												>
+													<PlanCard
+														plan={plan}
+														// What was done of it that day, if it was finished on another one.
+														steps={
+															win
+																? plan.steps
+																: plan.steps.filter((s) => s.doneOn === day)
+														}
+														day={day}
+														today={today}
+														control={win && timeOf(win)}
+													/>
+												</div>
+											);
+										})}
+										{notFrom(wins, plans).map((win) => {
+											const about = milestoneOf(win.id);
+											if (!about)
+												return (
+													<div
+														key={win.id}
+														// Lines up with the times in the milestones' blocks.
+														className="flex justify-between gap-3 pr-3"
+													>
+														<b className="wrap-anywhere min-w-0 font-semibold">
+															{win.text}
+														</b>
+														{timeOf(win)}
+													</div>
+												);
 											return (
 												<div
 													key={win.id}
-													// Lines up with the times in the milestones' blocks.
-													className="flex justify-between gap-3 pr-3"
+													className="flex gap-2.5 rounded-lg bg-(--c) px-3 py-2 [--soft:#353a55]"
+													style={tint(areaHex(area))}
 												>
-													<b className="wrap-anywhere min-w-0 font-semibold">
-														{win.text}
-													</b>
+													<FlagIcon className="mt-0.5 size-5 shrink-0" />
+													<span className="min-w-0 flex-1">
+														<b className="wrap-anywhere block font-semibold leading-snug">
+															{win.text}
+														</b>
+														<span className="wrap-anywhere block text-(--soft) text-sm">
+															{about}
+														</span>
+													</span>
 													{timeOf(win)}
 												</div>
 											);
-										return (
-											<div
-												key={win.id}
-												className="flex gap-2.5 rounded-lg bg-(--c) px-3 py-2 [--soft:#353a55]"
-												style={tint(areaHex(area))}
-											>
-												<FlagIcon className="mt-0.5 size-5 shrink-0" />
-												<span className="min-w-0 flex-1">
-													<b className="wrap-anywhere block font-semibold leading-snug">
-														{win.text}
-													</b>
-													<span className="wrap-anywhere block text-(--soft) text-sm">
-														{about}
-													</span>
-												</span>
-												{timeOf(win)}
-											</div>
-										);
-									})}
-									{habits.length > 0 && (
-										<span className="wrap-anywhere text-muted-foreground">
-											{habits
-												.map((h) =>
-													isCounted(h)
-														? `${h.name} ${h.entries[day]} of ${h.target}`
-														: h.name,
-												)
-												.join(", ")}
-										</span>
-									)}
-								</div>
-							</li>
-						))}
+										})}
+										{habits.length > 0 && (
+											<span className="wrap-anywhere text-muted-foreground">
+												{habits
+													.map((h) =>
+														isCounted(h)
+															? `${h.name} ${h.entries[day]} of ${h.target}`
+															: h.name,
+													)
+													.join(", ")}
+											</span>
+										)}
+									</div>
+								</li>
+							);
+						})}
 					</ul>
 				</section>
 			))}

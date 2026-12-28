@@ -1,6 +1,6 @@
 import { type Db, schema as s } from "@nzd/db";
 import { planDay } from "@nzd/db/rules";
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import webpush, { WebPushError } from "web-push";
 import { env } from "./env.ts";
 
@@ -82,7 +82,7 @@ export async function remindZeroDays(db: Db, send?: Send) {
 		.where(
 			sql`${now}::time >= ${r.time}
 				and ${r.lastSent} is distinct from ${now}::date
-				and not exists (select 1 from ${win} where ${win.userId} = ${r.userId} and ${win.day} = ${now}::date)
+				and not exists (select 1 from ${win} where ${win.userId} = ${r.userId} and ${win.day} = ${now}::date and ${win.untickedAt} is null)
 				and not exists (
 					select 1 from ${habitEntry} join ${habit} on ${habit.id} = ${habitEntry.habitId}
 					where ${habit.userId} = ${r.userId} and ${habit.kind} = 'keep' and ${habitEntry.day} = ${now}::date
@@ -94,11 +94,24 @@ export async function remindZeroDays(db: Db, send?: Send) {
 			const plans = await db
 				.select()
 				.from(s.plan)
-				.where(eq(s.plan.userId, userId))
+				.where(and(eq(s.plan.userId, userId), isNull(s.plan.winId)))
 				.orderBy(asc(s.plan.createdAt));
+			const steps = await db
+				.select({ text: s.planStep.text, day: s.planStep.day })
+				.from(s.planStep)
+				.innerJoin(s.plan, eq(s.plan.id, s.planStep.planId))
+				.where(
+					and(
+						eq(s.plan.userId, userId),
+						isNull(s.plan.winId),
+						isNull(s.planStep.winId),
+						isNull(s.planStep.doneOn),
+					),
+				);
 			// Today's first, then whatever was left from the days before.
 			const [plan] = plans
 				.map(({ text, ...p }) => ({ text, day: planDay(p, today ?? "") }))
+				.concat(steps.flatMap(({ text, day }) => (day ? { text, day } : [])))
 				.filter((p) => p.day <= (today ?? ""))
 				.sort((a, b) => b.day.localeCompare(a.day));
 			await notify(

@@ -18,6 +18,12 @@ export const line = (max: number) =>
 		.transform((text) => text.trim().replace(/\s+/g, " "))
 		.pipe(z.string().min(1, "Write something first").max(max));
 
+/**
+ * The web app picks the id of what it adds, so it can already be used while it's being saved. The
+ * database picks one if it's left out.
+ */
+export const newId = z.uuid().optional();
+
 /** A day up to today. Someone's today can be a day ahead of UTC's, so allow that much. */
 export const pastDay = z
 	.string()
@@ -31,6 +37,11 @@ export const anyDay = z
 	.refine((day) => isDay(day) && day >= FIRST_DAY && day < "2100-01-01", {
 		error: "Not a date",
 	});
+
+/** "14:05" */
+export const clock = z
+	.string()
+	.regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Pick a time");
 
 export const color = z.enum(COLORS).or(z.string().regex(CUSTOM_COLOR));
 

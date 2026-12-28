@@ -3,7 +3,14 @@ import { MAX_MILESTONES } from "@nzd/db/rules";
 import { and, eq, notInArray } from "drizzle-orm";
 import { z } from "zod";
 import { protectedProcedure, router } from "../init.ts";
-import { anyDay, assertOwnArea, line, notFound, pastDay } from "../shared.ts";
+import {
+	anyDay,
+	assertOwnArea,
+	line,
+	newId,
+	notFound,
+	pastDay,
+} from "../shared.ts";
 
 const id = z.uuid();
 const text = line(200);
@@ -27,9 +34,10 @@ export const goalsRouter = router({
 		.input(
 			fields
 				.extend({
+					id: newId,
 					areaId: id.nullable(),
 					startedOn: pastDay,
-					milestones: milestones(text),
+					milestones: milestones(z.object({ id: newId, text })),
 				})
 				.refine(hasEnd, noEnd),
 		)
@@ -40,20 +48,20 @@ export const goalsRouter = router({
 				const [added] = await tx
 					.insert(s.goal)
 					.values({ ...goal, userId })
+					.onConflictDoNothing()
 					.returning({ id: s.goal.id });
-				if (!added) throw new Error("No goal came back");
-				if (!milestones.length) return;
+				if (!added || !milestones.length) return;
 				await tx.insert(s.milestone).values(
-					milestones.map((text, position) => ({
+					milestones.map((milestone, position) => ({
+						...milestone,
 						goalId: added.id,
 						position,
-						text,
 					})),
 				);
 			});
 		}),
 
-	/** Takes the whole list: ones with an id are kept, new ones have none, and the rest go. */
+	/** Takes the whole list: ones that are there are kept, others are new, and the rest go. */
 	update: protectedProcedure
 		.input(
 			fields
@@ -82,14 +90,15 @@ export const goalsRouter = router({
 						),
 					);
 				for (const [position, { id, text }] of milestones.entries()) {
-					if (!id) {
-						await tx.insert(s.milestone).values({ goalId, position, text });
-						continue;
-					}
 					const rows = await tx
-						.update(s.milestone)
-						.set({ position, text })
-						.where(and(eq(s.milestone.id, id), eq(s.milestone.goalId, goalId)))
+						.insert(s.milestone)
+						.values({ id, goalId, position, text })
+						.onConflictDoUpdate({
+							target: s.milestone.id,
+							set: { position, text },
+							// Never one from another goal.
+							setWhere: eq(s.milestone.goalId, goalId),
+						})
 						.returning({ id: s.milestone.id });
 					if (!rows.length) throw notFound();
 				}
@@ -101,7 +110,7 @@ export const goalsRouter = router({
 	 * that opens the milestone again.
 	 */
 	reach: protectedProcedure
-		.input(z.object({ id, day: pastDay }))
+		.input(z.object({ id, day: pastDay, winId: newId }))
 		.mutation(({ ctx, input }) =>
 			ctx.db.transaction(async (tx) => {
 				const userId = ctx.session.user.id;
@@ -120,6 +129,7 @@ export const goalsRouter = router({
 				const [win] = await tx
 					.insert(s.win)
 					.values({
+						id: input.winId,
 						userId,
 						areaId: found.areaId,
 						text: found.text,

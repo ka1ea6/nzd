@@ -12,7 +12,6 @@ import {
 	stepsByWeekday,
 	sumSteps,
 } from "@nzd/db/rules";
-import { useSuspenseQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 import { Back } from "@/components/back";
@@ -31,9 +30,9 @@ import {
 	habitStart,
 } from "@/lib/describe";
 import { dayHref, GRAPHS, type Graph, RANGES, type Range } from "@/lib/format";
-import { useTRPC } from "@/lib/trpc/client";
 import type { Area } from "@/lib/types";
 import { useLocalDay } from "@/lib/use-local-day";
+import { useTracked } from "@/lib/use-track";
 import { cn } from "@/lib/utils";
 
 /** What each range is called, and what one bar in it is. */
@@ -74,8 +73,7 @@ export function Progress({
 	graph: Graph;
 }) {
 	useLocalDay(today);
-	const trpc = useTRPC();
-	const { data } = useSuspenseQuery(trpc.tracked.queryOptions());
+	const data = useTracked();
 	const dates = useDates();
 	const [range, setRange] = useState(savedRange);
 	const [graph, setGraph] = useState(savedGraph);
@@ -142,7 +140,9 @@ export function Progress({
 	];
 
 	const isUsed = (area?: Area) =>
-		[...data.habits, ...data.wins].some((x) => x.areaId === (area?.id ?? null));
+		[...data.habits, ...data.wins, ...data.setbacks].some(
+			(x) => x.areaId === (area?.id ?? null),
+		);
 	const areas = [...data.areas, ...(isUsed() ? [undefined] : [])];
 
 	const habits = data.habits
