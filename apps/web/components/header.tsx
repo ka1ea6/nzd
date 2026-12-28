@@ -1,16 +1,24 @@
 import Link from "next/link";
-import { Menu } from "@/components/menu";
+import { Menu, Tabs } from "@/components/menu";
 import { buttonVariants } from "@/components/ui/button";
 import { findMe, getDays } from "@/lib/me";
 import { getQueryClient, trpc } from "@/lib/trpc/server";
+import { cn } from "@/lib/utils";
 
-function Header({ children }: { children?: React.ReactNode }) {
+function Header({
+	children,
+	className,
+}: {
+	children: React.ReactNode;
+	/** For the links, not the name. */
+	className?: string;
+}) {
 	return (
 		<header className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-3 gap-y-2 py-5">
 			<Link href="/" className="font-bold text-lg tracking-tight no-underline">
 				No Zero Days
 			</Link>
-			<nav className="flex items-center gap-2">{children}</nav>
+			<nav className={cn("flex items-center gap-2", className)}>{children}</nav>
 		</header>
 	);
 }
@@ -41,8 +49,11 @@ export async function SiteHeader() {
 		(c) => c.invited && !c.joined && c.endsOn >= today,
 	).length;
 	return (
-		<Header>
-			<Menu invites={invites} />
-		</Header>
+		<>
+			<Header className="max-sm:hidden">
+				<Menu invites={invites} />
+			</Header>
+			<Tabs invites={invites} />
+		</>
 	);
 }

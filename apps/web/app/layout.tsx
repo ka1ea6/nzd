@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import { API_URL } from "@/lib/env";
@@ -19,6 +19,9 @@ export const metadata: Metadata = {
 	openGraph: { siteName: "No Zero Days", type: "website" },
 };
 
+/** Up to the screen's edges, so the bar at the bottom fills in behind the home indicator. */
+export const viewport: Viewport = { viewportFit: "cover" };
+
 export default function RootLayout({
 	children,
 }: {
@@ -26,7 +29,7 @@ export default function RootLayout({
 }) {
 	return (
 		<html lang="en" className={sans.variable}>
-			<body className="min-h-dvh px-4 pb-20 sm:px-8">
+			<body className="min-h-dvh">
 				{/* Chrome can offer to install before React has loaded, so this can't wait for it. */}
 				<script>
 					{
@@ -34,7 +37,12 @@ export default function RootLayout({
 					}
 				</script>
 				<TRPCReactProvider>{children}</TRPCReactProvider>
-				<Toaster theme="light" position="bottom-center" />
+				<Toaster
+					theme="light"
+					position="bottom-center"
+					offset={{ bottom: "calc(1.5rem + var(--tabs))" }}
+					mobileOffset={{ bottom: "calc(1rem + var(--tabs))" }}
+				/>
 			</body>
 		</html>
 	);

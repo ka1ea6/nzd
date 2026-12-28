@@ -37,6 +37,20 @@
 	--ember: #e2410b;
 	/* What you type in or choose from: a soft fill, no outline. */
 	--control: #eceef5;
+	/* What to keep clear at the bottom: the home indicator, and the tabs on a phone when logged in. */
+	--tabs: env(safe-area-inset-bottom, 0px);
+	/* The space beside the page. */
+	--gutter: 1rem;
+}
+@media (width < 40rem) {
+	:root:has(.tabs) {
+		--tabs: calc(3.75rem + env(safe-area-inset-bottom));
+	}
+}
+@media (width >= 40rem) {
+	:root {
+		--gutter: 2rem;
+	}
 }
 
 @layer base {
@@ -48,6 +62,9 @@
 	}
 	body {
 		@apply bg-background text-foreground antialiased;
+		/* A phone on its side has a notch there. */
+		padding: 0 max(var(--gutter), env(safe-area-inset-right))
+			calc(5rem + var(--tabs)) max(var(--gutter), env(safe-area-inset-left));
 	}
 	h1,
 	h2,

@@ -159,7 +159,10 @@ export function Progress({
 
 	return (
 		<>
-			<Back />
+			{/* On a phone it's one of the tabs. */}
+			<div className="max-sm:hidden">
+				<Back />
+			</div>
 			<div className="mt-5 flex flex-wrap items-end justify-between gap-x-8 gap-y-6">
 				<h1>Your progress</h1>
 				<fieldset className="w-full sm:w-96">
