@@ -5,6 +5,8 @@ self.addEventListener("push", (event) => {
 		self.registration.showNotification(title, {
 			body,
 			icon: "/icon-192.png",
+			// The small one in Android's status bar. Only its shape is used, and without it it's the browser's.
+			badge: "/badge-96.png",
 			data: path,
 			// A new reminder replaces the last. News of challenges adds up.
 			tag: path ? undefined : "reminder",
