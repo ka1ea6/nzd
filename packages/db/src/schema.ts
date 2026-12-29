@@ -227,6 +227,8 @@ export const goal = pgTable(
 		startedOn: date().notNull(),
 		/** When they'd like to finish. Nothing happens if it passes. */
 		aimFor: date(),
+		/** Its place among the others. Null until they're moved, and those come last, oldest first. */
+		position: integer(),
 		createdAt: createdAt(),
 	},
 	(t) => [index("goal_user_idx").on(t.userId)],

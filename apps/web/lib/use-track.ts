@@ -144,6 +144,7 @@ export function useTrack() {
 			goals.reach.mutationOptions(),
 			changes.reachMilestone,
 		),
+		orderGoals: useChange(goals.order.mutationOptions(), changes.orderGoals),
 		removeGoal: useChange(goals.remove.mutationOptions(), changes.removeGoal),
 		addArea: useChange(areas.add.mutationOptions(), changes.addArea),
 		updateArea: useChange(areas.update.mutationOptions(), changes.updateArea),

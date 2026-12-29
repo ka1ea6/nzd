@@ -495,6 +495,15 @@ export const reachMilestone: Change<WithWin<In["goals"]["reach"]>> = (
 	};
 };
 
+/** Those named come first, in that order. */
+export const orderGoals: Change<In["goals"]["order"]> = (data, { ids }) => ({
+	...data,
+	goals: [
+		...ids.flatMap((id) => data.goals.find((g) => g.id === id) ?? []),
+		...data.goals.filter((g) => !ids.includes(g.id)),
+	],
+});
+
 export const removeGoal: Change<In["goals"]["remove"]> = (data, { id }) => ({
 	...data,
 	goals: without(data.goals, id),

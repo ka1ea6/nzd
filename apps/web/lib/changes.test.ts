@@ -155,6 +155,16 @@ test("a milestone is reached once, and opens again with its one-off", () => {
 	assert.equal(data.goals[0]?.milestones[0]?.reachedOn, null);
 });
 
+test("goals go in the order they're put in, and the rest come after", () => {
+	let data = empty;
+	for (const id of ["g1", "g2", "g3"]) data = c.addGoal(data, { ...goal, id });
+	data = twice(c.orderGoals, data, { ids: ["g3", "gone", "g1"] });
+	assert.deepEqual(
+		data.goals.map((g) => g.id),
+		["g3", "g1", "g2"],
+	);
+});
+
 test("a habit's name is taken unless it's archived and of the same type", () => {
 	const read = {
 		id: "h1",

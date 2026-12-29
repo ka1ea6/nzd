@@ -1,6 +1,6 @@
 import { schema as s } from "@nzd/db";
 import { MAX_MILESTONES } from "@nzd/db/rules";
-import { and, eq, notInArray } from "drizzle-orm";
+import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { protectedProcedure, router } from "../init.ts";
 import {
@@ -144,6 +144,20 @@ export const goalsRouter = router({
 				return win.id;
 			}),
 		),
+
+	/** Takes some of them, such as an area's, in the order they should be in. */
+	order: protectedProcedure
+		.input(z.object({ ids: z.array(id).max(1000) }))
+		.mutation(async ({ ctx, input: { ids } }) => {
+			await ctx.db
+				.update(s.goal)
+				.set({
+					position: sql`array_position(${sql.param(ids)}::uuid[], ${s.goal.id})`,
+				})
+				.where(
+					and(inArray(s.goal.id, ids), eq(s.goal.userId, ctx.session.user.id)),
+				);
+		}),
 
 	/** The milestones that were reached stay as one-offs. */
 	remove: protectedProcedure

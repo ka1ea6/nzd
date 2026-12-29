@@ -145,7 +145,8 @@ export async function tracked(db: Db, userId: string) {
 			})
 			.from(s.goal)
 			.where(eq(s.goal.userId, userId))
-			.orderBy(asc(s.goal.createdAt)),
+			// Those never moved have no position, and come last.
+			.orderBy(asc(s.goal.position), asc(s.goal.createdAt)),
 		db
 			.select({
 				id: s.milestone.id,

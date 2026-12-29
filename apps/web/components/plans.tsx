@@ -20,6 +20,7 @@ import { Back } from "@/components/back";
 import { DayAndWeek } from "@/components/calendar";
 import { DateButton, DateField } from "@/components/date-field";
 import { Cards, Pills } from "@/components/fields";
+import { Grip } from "@/components/grip";
 import {
 	canFinish,
 	describeDay,
@@ -89,6 +90,13 @@ function StepFields({
 				<ol className="mb-2 grid gap-2">
 					{steps.map(({ id, text, day, time }, i) => (
 						<li key={id} className="flex gap-2">
+							<Grip
+								name="step"
+								list={steps}
+								at={i}
+								onChange={onChange}
+								className="-mr-2 -ml-2"
+							/>
 							<Input
 								aria-label={`Step ${i + 1}`}
 								value={text}

@@ -16,6 +16,7 @@ import { Fragment, useState } from "react";
 import { toast } from "sonner";
 import { DateField } from "@/components/date-field";
 import { Cards } from "@/components/fields";
+import { Grip } from "@/components/grip";
 import { Circle, rowClass } from "@/components/habit-row";
 import { Ask, Sheet } from "@/components/reveal";
 import { Button } from "@/components/ui/button";
@@ -220,6 +221,7 @@ function GoalCard({
 	goal,
 	hex,
 	today,
+	grip,
 	onEdit,
 	onAdd,
 	onNew,
@@ -227,6 +229,8 @@ function GoalCard({
 	goal: Goal;
 	hex: string;
 	today: Day;
+	/** What moves it among the others. */
+	grip?: React.ReactNode;
 	onEdit: () => void;
 	onAdd: () => void;
 	/** Set if there's nothing else to work towards. */
@@ -245,7 +249,7 @@ function GoalCard({
 		"flex items-center justify-between gap-4 border-foreground/15 border-t";
 	const soft = "shrink-0 text-(--soft) text-sm";
 	return (
-		<div
+		<li
 			className="tile py-0!"
 			style={{
 				...tint(hex),
@@ -255,12 +259,13 @@ function GoalCard({
 		>
 			<div className="pt-4 pb-3.5">
 				<div className="flex items-baseline justify-between gap-4">
-					<h3 className="wrap-anywhere min-w-0 text-xl">{name}</h3>
+					<h3 className="wrap-anywhere min-w-0 flex-1 text-xl">{name}</h3>
 					{(!finish || (aimFor && !finished)) && (
 						<span className={soft}>
 							{aimFor && finish ? `by ${on(aimFor)}` : "Open-ended"}
 						</span>
 					)}
+					{grip}
 				</div>
 				{finished ? (
 					<p className="mt-1">
@@ -391,7 +396,7 @@ function GoalCard({
 					)}
 				</div>
 			</details>
-		</div>
+		</li>
 	);
 }
 
@@ -412,7 +417,7 @@ export function Goals({
 	area?: Area;
 	today: Day;
 }) {
-	const { removeGoal } = useTrack();
+	const { removeGoal, orderGoals } = useTrack();
 	const [panel, setPanel] = useState<Panel>({});
 	const [open, setOpen] = useState(false);
 	const show = (next: Panel) => {
@@ -441,13 +446,26 @@ export function Goals({
 					milestones on the way.
 				</p>
 			)}
-			<div className="grid gap-2.5">
-				{[...active, ...finished].map((goal) => (
+			<ul className="grid gap-2.5">
+				{[...active, ...finished].map((goal, i) => (
 					<GoalCard
 						key={goal.id}
 						goal={goal}
 						hex={areaHex(area)}
 						today={today}
+						grip={
+							i < active.length && (
+								<Grip
+									name={goalName(goal)}
+									list={active}
+									at={i}
+									onChange={(goals) =>
+										orderGoals.mutate({ ids: goals.map((g) => g.id) })
+									}
+									className="-my-3 -mr-2 -ml-2 self-center"
+								/>
+							)
+						}
 						onEdit={() => show({ goal })}
 						onAdd={() => show({ goal, adding: true })}
 						onNew={
@@ -457,7 +475,7 @@ export function Goals({
 						}
 					/>
 				))}
-			</div>
+			</ul>
 			<Sheet
 				open={open}
 				onOpenChange={setOpen}
@@ -631,6 +649,13 @@ function GoalForm({
 								required={!m.isNew}
 								maxLength={200}
 								autoComplete="off"
+							/>
+							<Grip
+								name="milestone"
+								list={between}
+								at={i}
+								onChange={setBetween}
+								className="-mr-2"
 							/>
 							<button
 								type="button"

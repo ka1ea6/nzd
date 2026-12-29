@@ -670,6 +670,29 @@ test("a goal is reached a milestone at a time, and each one is a one-off", async
 	await kal.wins.remove({ id: again });
 });
 
+test("goals stay in the order they're put in, and new ones go last", async () => {
+	const add = (name: string) =>
+		eve.goals.add({
+			name,
+			areaId: null,
+			start: "Here",
+			startedOn: today,
+			aimFor: null,
+			milestones: [],
+		});
+	const get = async () => (await eve.tracked()).goals;
+	const order = async () => (await get()).map((g) => g.name);
+	for (const name of ["A", "B", "C"]) await add(name);
+	assert.deepEqual(await order(), ["A", "B", "C"]);
+	const ids = (await get()).map((g) => g.id);
+	await eve.goals.order({ ids: ids.toReversed() });
+	await add("D");
+	assert.deepEqual(await order(), ["C", "B", "A", "D"]);
+	await kal.goals.order({ ids }); // they aren't theirs, so nothing moves
+	assert.deepEqual(await order(), ["C", "B", "A", "D"]);
+	for (const { id } of await get()) await eve.goals.remove({ id });
+});
+
 test("nobody can reach someone else's data", async () => {
 	const mine = await kal.tracked();
 	const { id } = await habit(kal, "Read");
