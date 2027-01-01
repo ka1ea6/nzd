@@ -22,6 +22,7 @@ x-api-env: &api-env
   RESEND_API_KEY: ${RESEND_API_KEY:-}
   MAIL_FROM: ${MAIL_FROM:-}
 
+# Health checks run every 15m: each one starts a process, which adds up on the shared server. start_interval keeps deploys fast.
 services:
   postgres:
     image: postgres:17-alpine
@@ -32,9 +33,11 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U nzd -d nzd"]
-      interval: 5s
+      interval: 15m
       timeout: 5s
-      retries: 12
+      retries: 3
+      start_period: 180s
+      start_interval: 2s
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
@@ -73,10 +76,11 @@ services:
           "-e",
           "fetch('http://127.0.0.1:4100/trpc/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
         ]
-      interval: 10s
+      interval: 15m
       timeout: 5s
-      retries: 6
-      start_period: 20s
+      retries: 3
+      start_period: 180s
+      start_interval: 2s
 
   web:
     image: nzd-web:latest
@@ -103,10 +107,11 @@ services:
           "-e",
           "fetch('http://127.0.0.1:3000/sign-in').then((r) => process.exit(r.status < 500 ? 0 : 1), () => process.exit(1))",
         ]
-      interval: 10s
+      interval: 15m
       timeout: 5s
-      retries: 6
-      start_period: 20s
+      retries: 3
+      start_period: 180s
+      start_interval: 2s
 
 volumes:
   postgres_data:
